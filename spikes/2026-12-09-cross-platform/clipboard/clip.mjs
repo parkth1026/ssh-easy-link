@@ -1,0 +1,11 @@
+import { createRequire } from 'node:module';
+const require = createRequire(process.env.PLAYWRIGHT_NODE_MODULES ?? import.meta.url);
+const { chromium } = require('playwright-core');
+const url = process.argv[2];
+const browser = await chromium.launch({ channel: 'chrome', headless: false });
+const ctx = await browser.newContext(); await ctx.grantPermissions(['clipboard-read','clipboard-write'], { origin: new URL(url).origin });
+const page = await ctx.newPage(); await page.goto(url);
+console.log('isSecureContext=' + await page.evaluate(() => isSecureContext));
+await page.click('#b'); await page.waitForTimeout(500);
+console.log('page result=' + await page.textContent('#r'));
+await browser.close();
