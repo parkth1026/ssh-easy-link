@@ -60,12 +60,12 @@
 
 ## 验收条件
 
-- AC-001: 三平台构建：`cd ssh-easy-link && bun run build:all` 产出 Windows、`linux-x64`、`darwin-arm64` 三个单文件程序，文件头分别为 PE（GUI 子系统）、ELF x86-64、Mach-O arm64。错了会怎样：其他平台没有可交付的程序。
-  - Verify: [A] `cd ssh-easy-link && bun run build:all && bun test tests/m5/build.test.mjs` → 退出码 0
+- AC-001: 三平台构建：`cd ssh-easy-link && node scripts/build.mjs --all` 产出 Windows、`linux-x64`、`darwin-arm64` 三个单文件程序，文件头分别为 PE（GUI 子系统）、ELF x86-64、Mach-O arm64。错了会怎样：其他平台没有可交付的程序。
+  - Verify: [A] `cd ssh-easy-link && node scripts/build.mjs --all && node --test tests/m5/build.test.mjs` → 退出码 0
 - AC-002: Linux 适配：开关服务、开机自启、改端口、放行防火墙、授权钥匙增删、提权，各自向假执行器发出正确命令序列（systemctl / pkexec 或 sudo / ufw 或 firewalld / chmod 600），提权被拒时返回 FAIL 且零改动。错了会怎样：Linux 上用不了或改错系统。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m5/linux-adapter.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m5/linux-adapter.test.mjs` → 退出码 0
 - AC-003: macOS 适配：本机状态返回 `managedBy:"system-settings"`；所有改服务类操作返回引导而不执行命令；假执行器记录中没有任何写系统设置的调用；发起端功能与 Windows 共用测试全部通过。错了会怎样：程序去改 Mac 上受保护的系统设置。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m5/macos-adapter.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m5/macos-adapter.test.mjs` → 退出码 0
 
 ## 挡着的事
 
@@ -87,3 +87,7 @@
 ## 设计取舍
 
 本次无需取舍：「macOS 只引导不改系统」已在第 2 轮与对照物 I7 定稿。
+
+## 变更记录
+
+- 2026-12-10：技术栈从 Bun 改为 Go（标准库 + `golang.org/x/sys`），网页前端用 React + Vite + TypeScript。用户批准。证据见 `docs/research/2026-12-10-tech-stack-comparison.md` 和 `docs/research/2026-12-10-stack-measurements.md`，决策记在 #7。本文件只改了技术栈措辞和验收命令；验收条件的内容、强约束、对照物、黄金数据都不变。测试仍是零依赖 `.mjs` 黑盒测试，改用 `node --test` 运行；测试开始前会先构建 Go 程序，再测这个程序。

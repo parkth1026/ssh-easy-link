@@ -17,7 +17,7 @@
 
 ## 目标
 
-把 C# 版 `windows-ssh-link` 的能力搬进一个 Bun 单文件程序 `ssh-easy-link` 的引擎里，并用 `--json` CLI 完整暴露：原有用法照旧能用，发起端的全部管理动作（列出、检查、改名、修改、重新信任、重新配对、删除、接管、查看备份）AI 现在就能通过 CLI 做完。本机服务与安全设置的新命令随 M4 交付。
+把 C# 版 `windows-ssh-link` 的能力搬进一个 Go 单文件程序 `ssh-easy-link` 的引擎里，并用 `--json` CLI 完整暴露：原有用法照旧能用，发起端的全部管理动作（列出、检查、改名、修改、重新信任、重新配对、删除、接管、查看备份）AI 现在就能通过 CLI 做完。本机服务与安全设置的新命令随 M4 交付。
 
 ## Why
 
@@ -27,7 +27,7 @@
 ## 范围
 
 做：
-- `ssh-easy-link/` 下零依赖 `.mjs` 引擎 + CLI 入口 + Windows 平台适配器，`cd ssh-easy-link && bun build --compile --windows-hide-console` 产出单文件 exe。
+- `ssh-easy-link/` 下 Go 引擎 + CLI 入口 + Windows 平台适配器，`cd ssh-easy-link && node scripts/build.mjs` 产出单文件 exe（内部执行 `go build -ldflags "-s -w -H=windowsgui"`）。
 - C# 版 v2.1.0 的全部 CLI 子命令与选项（`connect check|keygen|agent|trust|setup|test|link`、`accept check|setup|serve|export`、`{role} restore`、`--apply`、`--json`、`--report-file`、`--key-path`、`--port`、`--peer-ip`、`--fingerprint`）。
 - 新增发起端命令：`connect list [--check]`、`connect test --alias`、`connect rename|edit|retrust|repair|remove|adopt`、`backups`（形态见 `../2-prototype/api-mock.md` 第 8 节与 `../2-prototype/example-run.md`）。
 - 别名规则放宽到中文；受管区块可带 `# os:` 注释；备份清单带「做了什么」描述。
@@ -70,7 +70,7 @@
 - 受管区块标记 `# BEGIN/END WINDOWS-SSH-LINK {别名小写}` 及区块正文格式与 C# 版一致；未经 `adopt` 不改手写 `Host`；`rename`、`adopt` 原地改，不搬动位置；保留文件原有换行符；UTF-8 无 BOM。
 - 不重建主机密钥、不改默认 Shell、不删除已有策略（用户显式命令的删除除外）、不跨账号提权；防火墙规则名 `WindowsSshLink-Any-{端口}`；最终验证项与禁用代理跳转不变。
 - CLI 的密码路径保持 C# 版 AC-7：只在 OpenSSH 自己的交互控制台输入；代理不能替用户输密码。
-- 运行时零依赖：只用 `.mjs` 与 Bun 内置能力（含 `bun:ffi`）。
+- 运行时依赖只有 Go 标准库和 `golang.org/x/sys`（2026-12-10 用户批准）；用户电脑不需要安装任何运行时。
 - 测试全部在沙箱里跑：临时目录充当 `~/.ssh`、备份目录、sshd 配置与授权钥匙文件；不读写开发机真实 `~/.ssh`、`sshd_config`、防火墙、服务。唯一例外是 AC-001 差分时 C# 版与新版都以只出计划/只读的方式读取本机真实状态。
 - 拿本机 sshd 做测试时只用不存在的用户（如 `golden-nobody`）；不创建系统账号，不需要管理员。
 - 公开仓库：代码、测试、fixture、提交信息里不出现真实 IP、账号、主机名、邮箱；示例数据用 `192.168.1.x`、`192.0.2.x`、`xiaoming` 一类虚构值。
@@ -84,10 +84,10 @@
 - 新增命令的 `Detail` / `Remedy` 中文措辞（遵循 `behavior.md` 的人话风格）。
 - `connect list --check` 的并发实现方式（满足 AC-005 的超时与状态闭集即可）。
 - 一行多名的 `Host a b` 拆成多条列出；`Include` 指向的文件只读列出并按手写条目处理；无参数运行在 M1 打印用法并退出 0。
-- `cd ssh-easy-link && bun test` 的组织方式、构建脚本放在 ssh-easy-link/package.json 的 `scripts` 里。
+- `node --test` 测试的组织方式；构建脚本是零依赖的 `ssh-easy-link/scripts/build.mjs`。
 
 必须停下来问：
-- 加任何运行时依赖，或给 M1 加开发依赖。
+- 在 Go 标准库和 `golang.org/x/sys` 之外加任何运行时依赖，或给 M1 加开发依赖。
 - 改 JSON 字段名、退出码语义、受管区块格式、备份格式。
 - 测试需要写沙箱以外的位置、需要管理员、需要真实账号或密码。
 - 改 `windows-ssh-link/` 或任何确认版对照物、黄金数据。
@@ -107,7 +107,7 @@
 
 ## 要落盘的东西
 
-- D-01: `ssh-easy-link/`：引擎、CLI 入口、Windows 平台适配器源码（零依赖 `.mjs`）与 `package.json`（`build`、`test` 脚本）。
+- D-01: `ssh-easy-link/`：引擎、CLI 入口、Windows 平台适配器的 Go 源码，构建脚本 `scripts/build.mjs`，零依赖 `.mjs` 黑盒测试。
 - D-02: ssh-easy-link/SKILL.md：AI 调用说明，含全部命令、退出码、`--apply` 约定、多行 PLAN 说明。
 - D-03: `ssh-easy-link/tests/m1/`：`cli-compat.test.mjs`、`manage.test.mjs`、`config-golden.test.mjs`、`backup.test.mjs`、`check.test.mjs`、`binary.test.mjs`。
 - D-04: ssh-easy-link/dist/ssh-easy-link.exe：构建产物（不提交，测试时现场构建）。
@@ -115,17 +115,17 @@
 ## 验收条件
 
 - AC-001: C# 版原有 CLI 用法在新程序上照旧可用：锁定命令集的 14 条命令，退出码、顶层 5 个字段、计划行有无、第一个 FAIL 行的 `Stage`，和 C# 版 windows-ssh-link/bin/ssh-link.exe 现场输出逐条一致（按强约束的比对规则）。错了会怎样：AI 调用方和 rdm-cli 悄悄失效，出怪事才发现。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m1/cli-compat.test.mjs` → 退出码 0，14 条差分全部一致
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m1/cli-compat.test.mjs` → 退出码 0，14 条差分全部一致
 - AC-002: 新增发起端管理命令 `connect rename|edit|retrust|repair|remove|adopt` 全部「先计划后执行」：不带 `--apply` 时 `Executed=false`、退出码 2、每步一行 PLAN 且不改任何文件；带 `--apply` 时按计划执行并备份。该失败的直接 FAIL 不出计划：新名字已被占用或非法（退出码 1）、对手写条目改名/修改/删除/重新配对（`NOT_MANAGED`）、别名不存在（`NO_SUCH_HOST`）。错了会怎样：AI 误改用户配置，或该报错的命令照样出了计划。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m1/manage.test.mjs` → 退出码 0；覆盖上述 6 个命令的计划与执行两段，以及上述 3 种失败
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m1/manage.test.mjs` → 退出码 0；覆盖上述 6 个命令的计划与执行两段，以及上述 3 种失败
 - AC-003: 读写 ssh 配置与黄金数据完全一致：`connect list --json` 列出全部具体 Host（不含 `*`、通配符、`!` 否定、`Match`），受管区块 `managed:true` 并读出 `# os:`（缺省按 windows）；`rename` 与 `adopt` 原地改写，结果与期望文件逐字节相同；别名规则对 `aliases.json` 的每一项判定正确。错了会怎样：用户自己写的 ssh 配置被改坏，这是最难恢复的。
-  - Verify: [B] `./fixtures/input/m1/ssh_config` 经 `connect list --json` → 匹配 `./fixtures/expected/m1/list.json` 的 `hosts`；经 `connect rename --alias win-192-168-1-220 --new-alias 办公室电脑 --apply` → 与 `./fixtures/expected/m1/after-rename.ssh_config` 逐字节相同；原输入经 `connect adopt --alias build-server --apply` → 与 `./fixtures/expected/m1/after-adopt.ssh_config` 逐字节相同；`./fixtures/input/m1/aliases.json` 的 valid 全接受、invalid 全拒绝；[A] `cd ssh-easy-link && bun test tests/m1/config-golden.test.mjs` → 退出码 0
+  - Verify: [B] `./fixtures/input/m1/ssh_config` 经 `connect list --json` → 匹配 `./fixtures/expected/m1/list.json` 的 `hosts`；经 `connect rename --alias win-192-168-1-220 --new-alias 办公室电脑 --apply` → 与 `./fixtures/expected/m1/after-rename.ssh_config` 逐字节相同；原输入经 `connect adopt --alias build-server --apply` → 与 `./fixtures/expected/m1/after-adopt.ssh_config` 逐字节相同；`./fixtures/input/m1/aliases.json` 的 valid 全接受、invalid 全拒绝；[A] `cd ssh-easy-link && node --test tests/m1/config-golden.test.mjs` → 退出码 0
 - AC-004: 每次 `--apply` 改文件前都写 v2 备份（原始字节 + 所有者/DACL + SHA256 + 一句「做了什么」）；`backups --json` 按时间倒序列出，v1 标 `restorable:false`；`restore` 只接受 v2，恢复后文件字节与 DACL 回到改前，且恢复前先备份当前文件。错了会怎样：改坏了回不去。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m1/backup.test.mjs` → 退出码 0；在真实 Windows 文件系统上对沙箱文件做字节与 DACL（`icacls` 读回）往返比对
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m1/backup.test.mjs` → 退出码 0；在真实 Windows 文件系统上对沙箱文件做字节与 DACL（`icacls` 读回）往返比对
 - AC-005: 快速检查与完整测试给出真实状态且不卡住、不弹密码：`connect list --check --json` 对受管主机并发做 TCP + 严格 `known_hosts` + `BatchMode=yes` 且禁用 ProxyJump 的免密验证，`state` 只取 `ok`/`unreachable`/`hostkey_changed`/`auth_failed`；对手写条目只探 TCP，`state` 只取 `port_open`/`unreachable`；每台 3 秒超时（对照物确认值）。`connect test --alias A --json` 给出 5 项检查（`ssh -G`、TCP、主机校验、公钥认证、`whoami`/`hostname`）。错了会怎样：列表状态误导用户，或者卡住、弹出密码框。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m1/check.test.mjs` → 退出码 0；用本机 sshd 造 `unreachable`（127.0.0.1:1）、`auth_failed`（不存在的用户）、`hostkey_changed`（沙箱 known_hosts 写错的主机钥匙），`ok` 用假 ssh 程序；断言无任何交互提示，且每台检查的 ssh 调用都带 3 秒连接超时与 `BatchMode=yes`
-- AC-006: 单文件 exe 可被 AI 直接驱动且不弹黑窗：`cd ssh-easy-link && bun run build` 产出 ssh-easy-link/dist/ssh-easy-link.exe，PE 可选头 Subsystem = 2（GUI）；带子命令运行时 stdout 能被管道完整读到合法 JSON、退出码正确；`--version` 输出 3.x。错了会怎样：AI 读不到输出，或者用户双击弹出黑窗。
-  - Verify: [A] `cd ssh-easy-link && bun run build && bun test tests/m1/binary.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m1/check.test.mjs` → 退出码 0；用本机 sshd 造 `unreachable`（127.0.0.1:1）、`auth_failed`（不存在的用户）、`hostkey_changed`（沙箱 known_hosts 写错的主机钥匙），`ok` 用假 ssh 程序；断言无任何交互提示，且每台检查的 ssh 调用都带 3 秒连接超时与 `BatchMode=yes`
+- AC-006: 单文件 exe 可被 AI 直接驱动且不弹黑窗：`cd ssh-easy-link && node scripts/build.mjs` 产出 ssh-easy-link/dist/ssh-easy-link.exe，PE 可选头 Subsystem = 2（GUI）；带子命令运行时 stdout 能被管道完整读到合法 JSON、退出码正确；`--version` 输出 3.x。错了会怎样：AI 读不到输出，或者用户双击弹出黑窗。
+  - Verify: [A] `cd ssh-easy-link && node scripts/build.mjs && node --test tests/m1/binary.test.mjs` → 退出码 0
 
 ## 挡着的事
 
@@ -135,7 +135,7 @@
 
 - 需求访谈阶段（1-interview）没有单独走：需求事实来自 HANDOFF、#7、C# 源码与对照物阶段 8 轮问答 — 错了会怎样：有未被对照物撞出的隐含需求，交付后才暴露。
 - Windows 引导命令（1976 字符）与中文别名需在 Win10 真机实测 PSReadLine 与旧控制台 GBK 代码页 — 错了会怎样：Win10 上引导命令崩溃或中文别名无法解析（中文别名部分在 M1 交付后人工复核，引导命令在 M3）。
-- Bun GUI 子系统单文件在 Win10 SmartScreen 与 RDM 剪贴板防死锁需真机补测 — 错了会怎样：小白双击被拦或剪贴板死锁复发（SmartScreen 在 M1 交付后人工复核，剪贴板在 M2/M3）。
+- Go GUI 子系统单文件在 Win10 SmartScreen 与 RDM 剪贴板防死锁需真机补测 — 错了会怎样：小白双击被拦或剪贴板死锁复发（SmartScreen 在 M1 交付后人工复核，剪贴板在 M2/M3）。
 - 真实配对成功路径不做自动化（第 9 轮裁决：假适配器 + 本机 sshd 只测失败路径） — 错了会怎样：`connect link --apply` 的真实放钥匙链路只能靠真机人工复核发现问题。
 - GUI 子系统主进程拉起 `ssh.exe` 是否闪黑窗未实测 — 错了会怎样：每次测试或连接闪一下黑窗，小白以为出错。
 
@@ -223,3 +223,7 @@
 | B（选定）测试时现场跑 C# 版差分 | 两个程序同环境同参数各跑一次，按锁定规则比 | 每次测试多跑 14 条 C# 命令；依赖开发机有 C# exe | 无 |
 
 选定 B。理由：windows-ssh-link/bin/ssh-link.exe 本身受强约束锁定不改，它就是不可修改的尺子；现场差分不留任何本机信息。落进契约的形态：`强约束` 锁定命令集与归一化规则。
+
+## 变更记录
+
+- 2026-12-10：技术栈从 Bun 改为 Go（标准库 + `golang.org/x/sys`），网页前端用 React + Vite + TypeScript。用户批准。证据见 `docs/research/2026-12-10-tech-stack-comparison.md` 和 `docs/research/2026-12-10-stack-measurements.md`，决策记在 #7。本文件只改了技术栈措辞和验收命令；验收条件的内容、强约束、对照物、黄金数据都不变。测试仍是零依赖 `.mjs` 黑盒测试，改用 `node --test` 运行；测试开始前会先构建 Go 程序，再测这个程序。

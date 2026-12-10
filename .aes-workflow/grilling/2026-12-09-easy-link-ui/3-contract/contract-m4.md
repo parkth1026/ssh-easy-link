@@ -67,18 +67,18 @@
 ## 验收条件
 
 - AC-001: 本机状态：`I1` 顶部卡片显示总开关、`ssh 账号@地址` 与多网卡地址下拉（推荐项在前）、「检查本机」；`I8` 展开服务 / 端口 / 防火墙 / 钥匙权限 4 项，失败项带就地修复按钮；`I2` 未开启时只给「打开 SSH 服务」；`I7` 本机是 Mac 时不给开关、引导去系统设置。错了会怎样：没法告诉对方怎么连这台电脑。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m4/inbound.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m4/inbound.spec.mjs` → 连续三次退出码 0
 - AC-002: 安全设置：`I3` 关闭密码登录、`I4` 允许哪些电脑、`I9` 改端口、开机自启，全部先弹计划并带盾牌；`I3b` 零钥匙时直接拦截，不出可执行按钮。错了会怎样：用户把自己锁在门外。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m4/security.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m4/security.spec.mjs` → 连续三次退出码 0
 - AC-003: 授权钥匙：`I5` 粘贴或选 `.pub` 添加、`I6` 删除，均先弹计划；执行后沙箱授权钥匙文件内容正确，ACL 只剩 SYSTEM 与 Administrators（`icacls` 读回）。错了会怎样：钥匙不生效，或删掉的钥匙还能进来。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m4/keys-acl.test.mjs && bunx playwright test --config playwright.config.mjs e2e/m4/keys.spec.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m4/keys-acl.test.mjs && npx playwright test --config playwright.config.mjs e2e/m4/keys.spec.mjs` → 退出码 0
 - AC-004: 提权：主进程以普通用户运行；需管理员的操作经提权适配器拉起 `ssh-easy-link accept … --apply --json` 并原样返回其 Report；假提权适配器模拟「用户取消」时返回 FAIL「你取消了管理员确认，什么都没有改。」且沙箱文件零改动。错了会怎样：常驻管理员扩大被攻击面；取消了却被当成成功。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m4/elevation.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m4/elevation.test.mjs` → 退出码 0
 - AC-005: 备份页 `B1` 按时间倒序列出每次备份的「做了什么」与文件，v1 标「只能查看」；`B2` 恢复先弹计划并写明「只恢复文件，不是系统还原」，执行后文件回到备份时内容。错了会怎样：找不到回滚的地方。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m4/backup.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m4/backup.spec.mjs` → 连续三次退出码 0
 
 - AC-006: 本机侧 CLI 命令 `accept stop|autostart|password-login|firewall|port|revoke|status` 全部「先计划后执行」：不带 `--apply` 时 `Executed=false`、退出码 2、每步一行 PLAN、零改动；`accept status --json` 与 `GET /api/local` 逐字段相同；零授权钥匙时 `password-login --enabled false` 直接 FAIL（`NO_AUTHORIZED_KEYS`）；非管理员直接 `--apply` 返回 FAIL「需要管理员权限」，CLI 不自己提权。错了会怎样：AI 误改本机服务或防火墙，或把用户锁在门外。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m4/accept-cli.test.mjs` → 退出码 0（假平台适配器 + 沙箱文件）
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m4/accept-cli.test.mjs` → 退出码 0（假平台适配器 + 沙箱文件）
 
 ## 挡着的事
 
@@ -100,3 +100,7 @@
 ## 设计取舍
 
 本次无需取舍：提权方式（以提权方式再启动自身 CLI）已在对照物 diagram.html 与 api-mock.md 第 8 节定稿。
+
+## 变更记录
+
+- 2026-12-10：技术栈从 Bun 改为 Go（标准库 + `golang.org/x/sys`），网页前端用 React + Vite + TypeScript。用户批准。证据见 `docs/research/2026-12-10-tech-stack-comparison.md` 和 `docs/research/2026-12-10-stack-measurements.md`，决策记在 #7。本文件只改了技术栈措辞和验收命令；验收条件的内容、强约束、对照物、黄金数据都不变。测试仍是零依赖 `.mjs` 黑盒测试，改用 `node --test` 运行；测试开始前会先构建 Go 程序，再测这个程序。

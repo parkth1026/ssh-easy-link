@@ -2,12 +2,12 @@
   "schema_version": 1,
   "slug": "2026-12-09-easy-link-ui",
   "created_at": "2026-12-09T13:42:15Z",
-  "updated_at": "2026-12-10T09:02:15Z",
+  "updated_at": "2026-12-10T14:01:28Z",
   "original_request": null,
   "goal_oneline": null,
   "target": null,
   "stage": "1-interview",
-  "next_action": "M1 交接执行：按 3-contract/contract.md 实现引擎与 CLI；M2–M5 依序解除 Blocked 后逐份 finalize",
+  "next_action": "Go 重写 M1：按 3-contract/contract.md（2026-12-10 变更记录）用 Go 实现引擎与 CLI，现有黑盒测试改用 node --test 测 Go 程序；M2–M5 依序解除 Blocked 后逐份 finalize",
   "stage_gates": {
     "1-interview": {
       "status": "pending"
@@ -44,7 +44,7 @@
   "blocked": [],
   "residual_risk": [
     "Windows 引导命令（1976 字符）与中文别名需在 Win10 真机实测 PSReadLine 与旧控制台 GBK 代码页",
-    "Bun GUI 子系统单文件在 Win10 SmartScreen 与 RDM 剪贴板防死锁需真机补测"
+    "Go GUI 子系统单文件在 Win10 SmartScreen 与 RDM 剪贴板防死锁需真机补测"
   ],
   "status": "ready",
   "delivery": {
@@ -98,27 +98,27 @@
       {
         "path": "3-contract/contract-m2.md",
         "role": "contract",
-        "sha256": "18fa38ce3d516cb91edfa60d1c94e9c443b63f38f0e1eedfe6cd78605aba4cd7"
+        "sha256": "2c13dff6ebccb69a959a834f5d6194401cf513305e9da17b5bea29a5b8b8d1a6"
       },
       {
         "path": "3-contract/contract-m3.md",
         "role": "contract",
-        "sha256": "18d33bc3f05cf0ae3a0965e2cece2840d1bb66e3af047914046c1c25aaba2089"
+        "sha256": "0f9da9ee29d4b01d26379b9f07f62a34d0bb0283ff4fa59d5b18524434b9d357"
       },
       {
         "path": "3-contract/contract-m4.md",
         "role": "contract",
-        "sha256": "e6a1adfebf97c9ebfbd1a1bba04ecc3c4957166a3c8163aabfe83b79cc7e0967"
+        "sha256": "74114cd3337c407e5780ab07f3dbfc5cdbf89e02f2de54e1c89e1283cf4dc67b"
       },
       {
         "path": "3-contract/contract-m5.md",
         "role": "contract",
-        "sha256": "263fa9b3b014d6ef164b1dc3b66a8530fb9c4fd29768b589fb0ab8161c365cf5"
+        "sha256": "746f93ded82ec1aef4b76c903dbca9989b4c9d52b216ab2233004130c883075b"
       },
       {
         "path": "3-contract/contract.md",
         "role": "contract",
-        "sha256": "f1613bf51dd1bd78c4e953fc5576834e738645d399200c5b3bc80fa1c59e61ce"
+        "sha256": "de580afd9d436075184e715167e4139ed74c1b5ec602833cc9b485dfa7f193ca"
       },
       {
         "path": "3-contract/fixtures/expected/m1/after-adopt.ssh_config",

@@ -45,7 +45,7 @@
 ## 自主边界
 
 不用问，直接定：
-- 前端用原生 HTML/CSS/JS 还是零依赖小框架（不引入运行时依赖）；组件拆分、状态管理、路由方式。
+- 前端用 React + Vite + TypeScript（2026-12-10 用户批准引入 React 运行时依赖）；组件拆分、状态管理、路由方式。
 - 设计令牌、字体子集的生成方式（从 `mock.html` 的令牌出发）。
 - 单实例复用的实现机制、60 秒计时细节。
 
@@ -72,17 +72,17 @@
 ## 验收条件
 
 - AC-001: 启动与令牌安全：无参数启动后浏览器打开带 `#t=` 的本地地址；服务只监听 127.0.0.1；无令牌或错令牌的请求返回 403 `BAD_TOKEN`；再次启动复用已有实例；最后一个页面断开 60 秒后进程退出；服务退出后页面显示 `S1`。错了会怎样：局域网里任何人都能改这台电脑的 SSH，这是安全事故。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m2/shell.test.mjs && bunx playwright test --config playwright.config.mjs e2e/m2/shell.spec.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m2/shell.test.mjs && npx playwright test --config playwright.config.mjs e2e/m2/shell.spec.mjs` → 退出码 0
 - AC-002: 列表页 `O12`→`O1`、`O11`：打开即自动快速检查；受管主机四种状态与手写条目两种状态的卡片、行内操作（连接 / 复制 / 怎么修 / 重新配对 / 指纹对比）与 `mock.html` 状态级一致。错了会怎样：最常用的操作坏了，或者状态误导用户。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m2/list.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m2/list.spec.mjs` → 连续三次退出码 0
 - AC-003: 详情页 `O2`、`O3`、`O4`、`O5`、`O13`：全通时检查项折叠为一行、失败或测试中自动展开；异常态顶部横幅给就地修复主按钮；「连接」打开系统终端执行 `ssh {别名}`（测试中由假适配器记录）。错了会怎样：用户找不到怎么修，卡住。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m2/detail.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m2/detail.spec.mjs` → 连续三次退出码 0
 - AC-004: 管理弹窗 `O6`–`O10`、`O14`：逐行显示 `State=PLAN` 计划，点确定才以 `apply:true` 执行；危险确认默认焦点在安全按钮；`O8` 未勾选「我确认对方电脑重装过系统」前「信任新身份」禁用；重名、非法字符在计划阶段原位标红并禁用按钮。错了会怎样：没确认就改了，或者危险操作按一下回车就执行。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m2/dialogs.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m2/dialogs.spec.mjs` → 连续三次退出码 0
 - AC-005: 复制走后台剪贴板：`POST /api/clipboard {purpose:"final"}` 后，假剪贴板记录到正确文本，且请求的格式标志含 `ExcludeClipboardContentFromMonitorProcessing`；网页每个改动接口的 Report 与同参数 CLI `--json` 逐字段相同。错了会怎样：RDM 剪贴板死锁复发；网页与 AI 看到的结果不一致。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m2/clipboard.test.mjs tests/m2/api-parity.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m2/clipboard.test.mjs tests/m2/api-parity.test.mjs` → 退出码 0
 - AC-006: 视觉与视口：断网环境下页面完整渲染、零外网请求；内嵌宋体子集加载成功；自动 / 浅色 / 深色三态切换生效；1280×800 与 700×800 两种视口下所有 O 场景无横向滚动，600–959px 显示单行顶栏。错了会怎样：断网后样式错乱，半屏布局错位。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m2/visual.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m2/visual.spec.mjs` → 连续三次退出码 0
 
 ## 挡着的事
 
@@ -106,3 +106,7 @@
 ## 设计取舍
 
 本次无需取舍：网页形态、视觉与交互已在对照物阶段 v3.3 定稿，实现路径中没有改变外部契约的分叉。
+
+## 变更记录
+
+- 2026-12-10：技术栈从 Bun 改为 Go（标准库 + `golang.org/x/sys`），网页前端用 React + Vite + TypeScript。用户批准。证据见 `docs/research/2026-12-10-tech-stack-comparison.md` 和 `docs/research/2026-12-10-stack-measurements.md`，决策记在 #7。本文件只改了技术栈措辞和验收命令；验收条件的内容、强约束、对照物、黄金数据都不变。测试仍是零依赖 `.mjs` 黑盒测试，改用 `node --test` 运行；测试开始前会先构建 Go 程序，再测这个程序。前端允许 React 运行时依赖，构建产物用 Go `embed.FS` 打进单文件程序。

@@ -72,17 +72,17 @@
 ## 验收条件
 
 - AC-001: 引导命令：Windows 命令对端口 1、22、2222、65535 均少于 2000 字符、单行、不含禁用字符，PowerShell 5.1 与 pwsh 的语法解析器零错误，脚本含回显局域网 IPv4 与账号的语句；Linux 脚本通过 `sh -n`；macOS 返回 `kind:"manual"`。错了会怎样：Win10 PSReadLine 崩溃，或对方电脑看不到要抄回的地址。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m3/bootstrap.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m3/bootstrap.test.mjs` → 退出码 0
 - AC-002: 自动探测：填完地址 0.5 秒内探测；未就绪每 1.5 秒轮询，`reason` 只取 `PORT_CLOSED`/`NOT_SSH`/`PASSWORD_DISABLED`；本机地址与非法地址返回 `INVALID_FIELD`；`detectedOs` 与所选不同时自动纠正；就绪后对方卡片自动收起为顶部绿条（`P2`），未就绪时中间桥显示流动箭头（`P3`）。错了会怎样：配对卡在等待，或填错地址没有提示。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m3/probe.test.mjs && bunx playwright test --config playwright.config.mjs e2e/m3/probe.spec.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m3/probe.test.mjs && npx playwright test --config playwright.config.mjs e2e/m3/probe.spec.mjs` → 退出码 0
 - AC-003: 密码安全边界：用标记密码对本机 sshd 的不存在用户发起配对，结果为 `Meta.retry:"password"`；端口不通时结果为 `PORT_CLOSED` 且 askpass 辅助从未被调用；全程之后扫描响应体、Report、日志、备份目录、临时目录，标记密码出现次数为 0。错了会怎样：密码泄露，这是最严重的失败。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m3/secret.test.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m3/secret.test.mjs` → 退出码 0
 - AC-004: 失败与回滚：`P4a`（本机 IP / 重名 / 非法字符 / 非法端口原位标红）、`P4b`（明示「密码未发送」）、`P4c`（保留地址账号、清空密码并聚焦）、`P4d`（提示已回滚并可复制问题详情）；`P5` 可取消；配对进行中再提交返回 409 `BUSY`。错了会怎样：失败后不知道怎么办，对方电脑停在改了一半。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m3/failure.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m3/failure.spec.mjs` → 连续三次退出码 0
 - AC-005: 成功路径（假适配器）：`P5` 显示 4 项实时进度，`P6` 显示 4 项通过与 `ssh {别名}`；假剪贴板记录到带防 RDM 标志的 `ssh {别名}`；假适配器记录到「临时打开的密码登录已关回 + sshd 已重启」。错了会怎样：看起来配好了，但对方电脑密码登录一直开着。
-  - Verify: [A] `cd ssh-easy-link && bunx playwright test --config playwright.config.mjs e2e/m3/success.spec.mjs` → 连续三次退出码 0
+  - Verify: [A] `cd ssh-easy-link && npx playwright test --config playwright.config.mjs e2e/m3/success.spec.mjs` → 连续三次退出码 0
 - AC-006: 剪贴板被占用：假剪贴板模拟「被进程 X 占用」时，复制返回 `ok:false` 且消息含该进程名，页面显示可全选的命令框；真实占用进程的查找走 `GetOpenClipboardWindow`（人工复核）。错了会怎样：用户不知道该关掉哪个程序。
-  - Verify: [A] `cd ssh-easy-link && bun test tests/m3/clipboard-busy.test.mjs && bunx playwright test --config playwright.config.mjs e2e/m3/clipboard-busy.spec.mjs` → 退出码 0
+  - Verify: [A] `cd ssh-easy-link && node --test tests/m3/clipboard-busy.test.mjs && npx playwright test --config playwright.config.mjs e2e/m3/clipboard-busy.spec.mjs` → 退出码 0
 
 ## 挡着的事
 
@@ -106,3 +106,7 @@
 ## 设计取舍
 
 本次无需取舍：工作台结构、密码路径与引导命令形态已在对照物 v3.3 与第 3、8 轮裁决中定稿。
+
+## 变更记录
+
+- 2026-12-10：技术栈从 Bun 改为 Go（标准库 + `golang.org/x/sys`），网页前端用 React + Vite + TypeScript。用户批准。证据见 `docs/research/2026-12-10-tech-stack-comparison.md` 和 `docs/research/2026-12-10-stack-measurements.md`，决策记在 #7。本文件只改了技术栈措辞和验收命令；验收条件的内容、强约束、对照物、黄金数据都不变。测试仍是零依赖 `.mjs` 黑盒测试，改用 `node --test` 运行；测试开始前会先构建 Go 程序，再测这个程序。

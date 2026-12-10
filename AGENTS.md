@@ -4,6 +4,7 @@
 
 - 现行实现：`windows-ssh-link/`（C# v2.1.0，仅 Windows）。地图 #6（已关）。
 - 重写方向：跨平台 `ssh-easy-link`。地图 **#7**，已定决策、实测表、未验证清单都在 #7。
+- 技术栈（2026-12-10 定，证据见 `docs/research/2026-12-10-*.md`）：引擎和 CLI 用 Go（标准库 + `golang.org/x/sys`），网页前端用 React + Vite + TypeScript，前端产物用 `embed.FS` 打进单文件。提交 `e6947a8` 里的 Bun 版 M1 只作参考实现。
 - 远程仓库 `parkth1026/ssh-easy-link` 是**公开仓库**。提交、issue、日志都要脱敏（不写真实 IP、账号、主机名、邮箱）。
 
 ## 角色与决策
@@ -29,7 +30,9 @@
 ## 代码约定
 
 - 脚本优先用零依赖 `.mjs`（只用 Node 内置模块）。不写 ps1、cmd、python 这类绑定环境的脚本。`windows-ssh-link/scripts/*.ps1` 是历史遗留。
-- 「假定有 Node」只适用于开发机。小白电脑上没有 Node：交付物用 Bun 单文件打包（`bun build --compile --windows-hide-console`）；被连接端只靠系统自带的 PowerShell 或 sh。
+- 「假定有 Node」只适用于开发机。小白电脑上没有 Node：交付物是 Go 单文件程序（`go build -ldflags "-s -w -H=windowsgui"`，由零依赖的 `ssh-easy-link/scripts/build.mjs` 调用）；被连接端只靠系统自带的 PowerShell 或 sh。
+- Go 只加 `golang.org/x/sys` 这一个外部模块；前端 npm 依赖只限 React、Vite、TypeScript 及其官方插件和 `@playwright/test`，版本锁死。再加任何依赖都要先问用户。
+- 黑盒测试是零依赖 `.mjs`，用 `node --test` 运行，启动构建好的 exe 来测。GUI 子系统的 exe 在终端里运行时要先 `AttachConsole`，否则人看不到输出。
 - 测试技能时显式选低能力模型（例如 `gpt-6.1-terra` 或 GLM 5.3）。对照双方用同一模型、同一推理档。能程序评分就程序评分。模型不可用时如实报告，不许回退到高级模型。
 
 ## 新版必须保留的 C# 版行为
@@ -53,7 +56,7 @@
 
 - 系统 ssh 是 `C:\Windows\System32\OpenSSH\ssh.exe`（9.5p2）。PATH 里 Git 自带的 `ssh.exe`（10.2p1）排在前面，测试时写绝对路径。
 - 本机 sshd 开着密码认证。拿它做 askpass 测试时，**用不存在的用户**。
-- Bun 在 `~/.bun/bin`。构建 C# 版要 .NET 10 SDK。C# 版回归：`node windows-ssh-link/run-tests.mjs`。
+- Go 在 `C:\Program Files\Go\bin`（winget 安装）。Node 22 在 PATH 里。Bun（`~/.bun/bin`）只用来跑提交 `e6947a8` 的旧版参考实现。构建 C# 版要 .NET 10 SDK。C# 版回归：`node windows-ssh-link/run-tests.mjs`。
 - 无头浏览器只用 Playwright 的 `chromium_headless_shell`；完整版 chrome.exe 在无头模式下会静默退出。
 - 本机没有 WSL 发行版和 Docker，Linux 二进制跑不了；也没有 Mac。
 
