@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "slug": "2026-12-09-easy-link-ui",
+  "created_at": "2026-12-09T13:42:15Z",
+  "updated_at": "2026-12-10T09:02:15Z",
+  "original_request": null,
+  "goal_oneline": null,
+  "target": null,
+  "stage": "1-interview",
+  "next_action": "M1 交接执行：按 3-contract/contract.md 实现引擎与 CLI；M2–M5 依序解除 Blocked 后逐份 finalize",
+  "stage_gates": {
+    "1-interview": {
+      "status": "pending"
+    },
+    "2-prototype": {
+      "status": "done",
+      "version": "v3.3",
+      "closed_at": "2026-12-09T19:27:45Z",
+      "artifacts_confirmed": [
+        "mock",
+        "behavior",
+        "api-mock",
+        "example-run",
+        "diagram"
+      ]
+    },
+    "3-contract": {
+      "status": "done",
+      "closed_at": "2026-12-10T09:02:15Z"
+    }
+  },
+  "validation": {
+    "status": "valid",
+    "ac_count": 6,
+    "warnings": [],
+    "ran_at": "2026-12-10T09:02:04Z",
+    "verify_tiers": {
+      "A": 6,
+      "B": 1,
+      "C": 0,
+      "D": 0
+    }
+  },
+  "blocked": [],
+  "residual_risk": [
+    "Windows 引导命令（1976 字符）与中文别名需在 Win10 真机实测 PSReadLine 与旧控制台 GBK 代码页",
+    "Bun GUI 子系统单文件在 Win10 SmartScreen 与 RDM 剪贴板防死锁需真机补测"
+  ],
+  "status": "ready",
+  "delivery": {
+    "schema_version": 1,
+    "files": [
+      {
+        "path": "1-interview/context.md",
+        "role": "requirement",
+        "sha256": "4d2e438baf89141917af6942c34f248c5aa81bd5ab58da49edb3307472142764"
+      },
+      {
+        "path": "1-interview/facts/chinese-alias.md",
+        "role": "requirement",
+        "sha256": "e022dac0b2b2aa22f3c8be879938bfc8e850eeb3e1181c1f872819b462f1aa11"
+      },
+      {
+        "path": "1-interview/rounds.jsonl",
+        "role": "decision",
+        "sha256": "884d36b252dd7791db695ab1b9568220a390930a1d6639f151c5df356cdeb95a"
+      },
+      {
+        "path": "2-prototype/api-mock.md",
+        "role": "prototype",
+        "sha256": "f0beb462857a4817abf6acef3d8da80fa36141b418604d7098647644ae90093d"
+      },
+      {
+        "path": "2-prototype/behavior.md",
+        "role": "prototype",
+        "sha256": "95da2a13f120e0d96b5c7b2f28ffa9b753386f99ffbe907f1cc5c17a3dd5e945"
+      },
+      {
+        "path": "2-prototype/diagram.html",
+        "role": "prototype",
+        "sha256": "c67dfd641c041aec446140f43287f5d5c5c1e081381938757c7a7ad95175c3ef"
+      },
+      {
+        "path": "2-prototype/example-run.md",
+        "role": "prototype",
+        "sha256": "bbcf71f47fdb506dbea53d1b7f104c409357bbe20fa23faf0316c6b7bc58bf80"
+      },
+      {
+        "path": "2-prototype/impact-surface.md",
+        "role": "prototype",
+        "sha256": "6395a2171408f5dde5019b0f0190ec78cd5131ffc9e202176a9fcb84bdc07f43"
+      },
+      {
+        "path": "2-prototype/mock.html",
+        "role": "prototype",
+        "sha256": "16e224649dbcc9db4392bda7bdd73667286b0722b61f945af33997f6aa8f83f0"
+      },
+      {
+        "path": "3-contract/contract-m2.md",
+        "role": "contract",
+        "sha256": "18fa38ce3d516cb91edfa60d1c94e9c443b63f38f0e1eedfe6cd78605aba4cd7"
+      },
+      {
+        "path": "3-contract/contract-m3.md",
+        "role": "contract",
+        "sha256": "18d33bc3f05cf0ae3a0965e2cece2840d1bb66e3af047914046c1c25aaba2089"
+      },
+      {
+        "path": "3-contract/contract-m4.md",
+        "role": "contract",
+        "sha256": "e6a1adfebf97c9ebfbd1a1bba04ecc3c4957166a3c8163aabfe83b79cc7e0967"
+      },
+      {
+        "path": "3-contract/contract-m5.md",
+        "role": "contract",
+        "sha256": "263fa9b3b014d6ef164b1dc3b66a8530fb9c4fd29768b589fb0ab8161c365cf5"
+      },
+      {
+        "path": "3-contract/contract.md",
+        "role": "contract",
+        "sha256": "f1613bf51dd1bd78c4e953fc5576834e738645d399200c5b3bc80fa1c59e61ce"
+      },
+      {
+        "path": "3-contract/fixtures/expected/m1/after-adopt.ssh_config",
+        "role": "verification",
+        "sha256": "152f0a0cef11951acb3e8836afaf8f520e19d92650c2325b9f7e20032f917497"
+      },
+      {
+        "path": "3-contract/fixtures/expected/m1/after-rename.ssh_config",
+        "role": "verification",
+        "sha256": "3da4ae881778ae7b1a71c217ed96a1b5ff85a0a1d074c58aa73ec6d63b569abd"
+      },
+      {
+        "path": "3-contract/fixtures/expected/m1/list.json",
+        "role": "verification",
+        "sha256": "0ba714390649cd3072f9721d0e2d992967fb1f881123ff234d2c2771a55a90cc"
+      },
+      {
+        "path": "3-contract/fixtures/input/m1/aliases.json",
+        "role": "verification",
+        "sha256": "b946bc44e5d582b82b9dc1a5215d0b8a6bac375d9bca130cbf7590240447c4c1"
+      },
+      {
+        "path": "3-contract/fixtures/input/m1/ssh_config",
+        "role": "verification",
+        "sha256": "64d4553163c121e0b23bf4290a30229f8b2b5b4ca6e4d2f213e526bf96d83675"
+      },
+      {
+        "path": "dossier.html",
+        "role": "derived"
+      },
+      {
+        "path": "manifest.json",
+        "role": "state"
+      }
+    ],
+    "excluded": [
+      {
+        "path": "2-prototype/drafts/v1-api-mock.md",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v1-behavior.md",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v1-diagram.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v1-mock.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v2-api-mock.md",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v2-behavior.md",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v2-diagram.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v2-example-run.md",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v2-mock.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v3-claude.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v3-directions.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v3-mock.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v3.1-mock.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v3.2-mock.html",
+        "reason": "被后续版本取代的历史草稿，原件保留"
+      },
+      {
+        "path": "2-prototype/drafts/v3.3-mock.html",
+        "reason": "已确认为 v3.3 并复制为 2-prototype 根下确认版，草稿原件保留"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{"hosts":[
+  {"alias":"build-server","ip":"192.168.1.50","port":2222,"user":"ci","os":null,"managed":false,"lastTest":null},
+  {"alias":"win-192-168-1-220","ip":"192.168.1.220","port":22,"user":"Administrator","os":"windows","managed":true,"lastTest":null},
+  {"alias":"设计部-mac","ip":"192.168.1.77","port":22,"user":"design","os":"macos","managed":true,"lastTest":null},
+  {"alias":"nas","ip":"192.168.1.60","port":22,"user":"admin","os":null,"managed":false,"lastTest":null},
+  {"alias":"home-nas","ip":"192.168.1.60","port":22,"user":"admin","os":null,"managed":false,"lastTest":null}
+]}

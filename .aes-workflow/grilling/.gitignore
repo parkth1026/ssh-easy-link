@@ -1,0 +1,10 @@
+# BEGIN workflow-interview managed
+# template-sha256: ab106e230de62aa419d049f2ee9610651898ca05e80e57dfd086298c6071ebd5
+# template-version: 3
+
+# 任意层级的保留过程目录，不登记为正式交付
+node_modules/
+drafts/
+test-results/
+playwright-report/
+# END workflow-interview managed

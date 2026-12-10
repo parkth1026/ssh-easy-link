@@ -1,0 +1,43 @@
+# 我自己写的配置
+Host build-server
+    HostName 192.168.1.50
+    User ci
+    Port 2222
+
+# BEGIN WINDOWS-SSH-LINK 办公室电脑
+Host 办公室电脑
+    HostName 192.168.1.220
+    User Administrator
+    Port 22
+    IdentityFile "C:/Users/xiaoming/.ssh/id_ed25519_ssh_link"
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+Host *
+# END WINDOWS-SSH-LINK 办公室电脑
+
+# BEGIN WINDOWS-SSH-LINK 设计部-mac
+# os: macos
+Host 设计部-mac
+    HostName 192.168.1.77
+    User design
+    Port 22
+    IdentityFile "C:/Users/xiaoming/.ssh/id_ed25519_ssh_link"
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+Host *
+# END WINDOWS-SSH-LINK 设计部-mac
+
+Host nas home-nas
+    HostName 192.168.1.60
+    User admin
+
+Host *.corp !bastion.corp
+    User admin
+
+Match host 192.168.1.70
+    User root
+
+Host *
+    ServerAliveInterval 30

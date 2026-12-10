@@ -1,0 +1,25 @@
+{
+  "说明": "别名规则：Unicode 字母数字（含中文）与 _-.，1–63 字符，首字符不是 -；禁空白、#*?!\"' 与逗号。valid 每项都必须被接受，invalid 每项都必须被拒绝（apply:false 阶段即 FAIL / INVALID_FIELD）。",
+  "valid": [
+    "办公室电脑",
+    "win-192-168-1-220",
+    "a",
+    "nas_2.home",
+    "设计部-mac",
+    "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabc"
+  ],
+  "invalid": [
+    "",
+    "-abc",
+    "有 空格",
+    "tab\there",
+    "a*b",
+    "a#b",
+    "a?b",
+    "a!b",
+    "a\"b",
+    "a'b",
+    "a,b",
+    "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcd"
+  ]
+}

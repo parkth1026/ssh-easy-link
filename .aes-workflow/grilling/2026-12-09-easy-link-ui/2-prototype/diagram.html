@@ -1,0 +1,109 @@
+<!doctype html>
+<!-- 确认版 v3.3 · 锁定 | 用户确认 2026-12-10T03:27+08:00（第 8 轮）；v3.3 同步 2026-12-10
+     执行 Agent 改的是产品，不是这份对照物。
+     用户意见：加入全部管理能力（v2）；v3.3 定稿：列表自动快速检查、引导命令回显地址与账号、打包思源宋体子集
+     同步结论：v3.3 不新增模块、不改依赖方向；只更新节点副标题、图例措辞与 fidelity ledger
+     状态：confirmed -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ssh-easy-link 架构视图（改后态）</title>
+<style>
+  :root { --paper:#f5f5f5; --ink:#2d3142; --muted:#4f5d75; --soft:#7a8399; --accent:#eb6c36; --accent-tint:#fdf1ec;
+          --font-ui:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; --font-mono:ui-monospace,"Cascadia Mono",Consolas,monospace; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 var(--font-ui); }
+  main { max-width:1100px; margin:auto; padding:32px 24px 48px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  .lede { color:var(--muted); margin:0 0 20px; }
+  .lede i { display:inline-block; width:12px; height:12px; border-radius:2px; vertical-align:-1px; margin:0 4px 0 12px; }
+  svg { width:100%; height:auto; background:#fff; border-radius:8px; }
+  .t { font:600 16px var(--font-ui); fill:var(--ink); }
+  .s { font:10px var(--font-mono); fill:var(--soft); }
+  .l { font:10px var(--font-mono); fill:var(--muted); }
+  footer { margin-top:20px; font-size:12px; color:var(--muted); }
+  footer h2 { font-size:12px; color:var(--soft); letter-spacing:.8px; margin:16px 0 4px; text-transform:uppercase; }
+  footer p { margin:2px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>ssh-easy-link 架构视图（改后态）</h1>
+<p class="lede">一个程序，两个入口，共用一个引擎。图例：<i style="background:var(--accent-tint);border:2px solid var(--accent)"></i>橙 = 本次新增/变更　<i style="background:#fff;border:1.25px solid var(--muted)"></i>灰 = 既有模块（依赖关系不变；模块内的行为变化见 behavior.md）</p>
+
+<svg viewBox="0 0 1064 520" role="img" aria-labelledby="dg-title dg-desc">
+  <title id="dg-title">ssh-easy-link 模块与依赖方向</title>
+  <desc id="dg-desc">网页界面与 CLI 两个入口都调用同一个引擎核心，网页上的每个管理操作都有对应的 CLI 命令。引擎需要管理员权限时，由平台适配器以系统提权框启动自身的 CLI 一次。引擎经平台适配器读写本机 ssh 配置与备份，经系统 OpenSSH 客户端连接对方电脑的 sshd，并生成对方电脑要粘贴的引导脚本。配对时 OpenSSH 通过 SSH_ASKPASS 启动 askpass 辅助程序，辅助程序带令牌向网页界面的本地服务取用户刚输入的密码。列表打开时的自动快速检查同样由引擎经系统 OpenSSH 发起，不新增依赖。本次新增的是网页界面和 askpass 辅助程序。</desc>
+  <defs>
+    <marker id="dg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f5d75"/></marker>
+  </defs>
+
+  <!-- 连线先画 -->
+  <g fill="none" stroke="#4f5d75" stroke-width="1.5">
+    <path d="M 232,76 H 260 Q 268,76 268,84 V 132 Q 268,140 276,140 H 300" marker-end="url(#dg-arrow)"/>
+    <path d="M 232,236 H 260 Q 268,236 268,228 V 180 Q 268,172 276,172 H 300" marker-end="url(#dg-arrow)"/>
+    <path d="M 496,140 H 524 Q 532,140 532,132 V 84 Q 532,76 540,76 H 564" marker-end="url(#dg-arrow)"/>
+    <path d="M 496,172 H 524 Q 532,172 532,180 V 228 Q 532,236 540,236 H 564" marker-end="url(#dg-arrow)"/>
+    <path d="M 400,192 V 356" marker-end="url(#dg-arrow)"/>
+    <path d="M 760,76 H 828" marker-end="url(#dg-arrow)"/>
+    <path d="M 760,236 H 828" marker-end="url(#dg-arrow)"/>
+    <path d="M 664,272 V 356" marker-end="url(#dg-arrow)"/>
+    <path d="M 400,432 V 468 Q 400,476 408,476 H 656 a 8,8 0 0,1 16,0 H 920 Q 928,476 928,468 V 276" stroke-dasharray="6 4" marker-end="url(#dg-arrow)"/>
+    <path d="M 664,432 V 492 Q 664,500 656,500 H 28 Q 20,500 20,492 V 84 Q 20,76 28,76 H 36" marker-end="url(#dg-arrow)"/>
+  </g>
+
+  <!-- 连线标签（纸色 mask） -->
+  <g>
+    <rect x="276" y="92" width="88" height="16" fill="#f5f5f5"/><text class="l" x="280" y="104">JSON + 令牌</text>
+    <rect x="276" y="204" width="56" height="16" fill="#f5f5f5"/><text class="l" x="280" y="216">--json</text>
+    <rect x="772" y="212" width="40" height="16" fill="#f5f5f5"/><text class="l" x="780" y="224">SSH</text>
+    <rect x="676" y="304" width="88" height="16" fill="#f5f5f5"/><text class="l" x="680" y="316">SSH_ASKPASS</text>
+    <rect x="744" y="452" width="96" height="16" fill="#f5f5f5"/><text class="l" x="748" y="464">用户复制粘贴</text>
+    <rect x="200" y="480" width="96" height="12" fill="#f5f5f5"/><text class="l" x="204" y="490">取密码（令牌）</text>
+  </g>
+
+  <!-- 节点 -->
+  <g>
+    <rect x="40" y="40" width="192" height="72" rx="6" fill="#fdf1ec" stroke="#eb6c36" stroke-width="2"/>
+    <text class="t" x="56" y="72">网页界面</text><text class="s" x="56" y="92">127.0.0.1 · 页面 + 本地服务</text>
+
+    <rect x="40" y="200" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="56" y="232">CLI 入口</text><text class="s" x="56" y="252">AI 调用 · SchemaVersion=2</text>
+
+    <rect x="304" y="120" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="320" y="152">引擎核心</text><text class="s" x="320" y="172">先计划后执行 · 自动检查 · 报告</text>
+
+    <rect x="568" y="40" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="584" y="72">平台适配器</text><text class="s" x="584" y="92">服务 · 防火墙 · 钥匙 · 提权</text>
+
+    <rect x="832" y="40" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="848" y="72">本机状态</text><text class="s" x="848" y="92">~/.ssh/config · 备份 · 剪贴板</text>
+
+    <rect x="568" y="200" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="584" y="232">系统 OpenSSH</text><text class="s" x="584" y="252">ssh · ssh-keygen · ssh-keyscan</text>
+
+    <rect x="832" y="200" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="848" y="232">对方电脑 sshd</text><text class="s" x="848" y="252">不装本程序 · 不需要 Node</text>
+
+    <rect x="304" y="360" width="192" height="72" rx="6" fill="#fff" stroke="#4f5d75" stroke-width="1.25"/>
+    <text class="t" x="320" y="392">引导脚本生成</text><text class="s" x="320" y="412">PS · sh · 回显地址与账号</text>
+
+    <rect x="568" y="360" width="192" height="72" rx="6" fill="#fdf1ec" stroke="#eb6c36" stroke-width="2"/>
+    <text class="t" x="584" y="392">askpass 辅助</text><text class="s" x="584" y="412">只在内存传密码 · 不落盘</text>
+  </g>
+</svg>
+
+<footer>
+  <h2>删除清单</h2>
+  <p>控制台向导（Wizard.cs）及其 Win32 控制台模式处理——由网页界面取代。</p>
+  <p>网页里的 HTTP 短命令下载模式——只留在 CLI（不是删除能力，只是不进网页）。</p>
+  <h2>Fidelity ledger</h2>
+  <p><b>Detail:</b> balanced · 源 = 现行 C# 模块 9 个 + 新增 2 个 → 绘制 9 节点 / 10 边</p>
+  <p><b>Merged:</b> 浏览器页面与本地 HTTP 服务并成「网页界面」——同进程同生命周期；Engine/KeysAndConfig/Backup/MutationLock 并成「引擎核心」。</p>
+  <p><b>Collapsed:</b> WindowsHost（服务、账号、端口归属、防火墙、授权钥匙 ACL）、Linux/macOS 适配、提权（UAC / pkexec 或 sudo / macOS 授权框，以提权方式再启动自身 CLI）都收进「平台适配器」；剪贴板 FFI 收进「本机状态」的写入方。</p>
+  <p><b>Dropped:</b> rdm-cli 文档级松耦合（不在二进制依赖里）；Bun 打包与内嵌思源宋体子集（OFL，构建期静态资源，属于「网页界面」，不是运行时依赖）；Mac 无引导脚本（系统设置开关，见 behavior.md #20）。</p>
+  <p><b>Behavior-only（v3.3，不画成橙色）:</b> 列表自动快速检查（受管主机非交互免密验证、原有配置只探端口）走「引擎核心 → 系统 OpenSSH → 对方 sshd」既有边；引导命令回显局域网 IPv4 与账号是「引导脚本生成」的输出变化。两者都不改模块或依赖方向，按架构视图口径保持灰色，行为以 behavior.md #6、#20 为准。</p>
+  <p><b>Kept in full:</b> 两个入口都只经引擎；密码路径 OpenSSH → askpass → 网页服务 的方向，这是安全边界变化，必须一笔不减。</p>
+</footer>
+</main>
+</body>
+</html>
