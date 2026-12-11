@@ -190,8 +190,8 @@ func (r *Report) MarshalJSON() ([]byte, error) {
 	return marshal(wire{2, Version, r.Role, r.Action, r.Machine, r.User, r.Time, r.Executed, r.Success(), r.Backup, r.Rows, r.Meta})
 }
 
-// marshal is JSON.stringify: no HTML escaping, no trailing newline.
-func marshal(v any) ([]byte, error) {
+// Marshal is JSON.stringify: no HTML escaping, no trailing newline.
+func Marshal(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
@@ -200,6 +200,8 @@ func marshal(v any) ([]byte, error) {
 	}
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
+
+func marshal(v any) ([]byte, error) { return Marshal(v) }
 
 // Encode is JSON.stringify(value, null, 2).
 func Encode(v any) string {

@@ -1,0 +1,610 @@
+package web
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"ssh-easy-link/internal/engine"
+)
+
+type recordingAdapter struct {
+	mu    sync.Mutex
+	calls []AdapterCall
+	reply func(AdapterCall) engine.WebResponse
+}
+
+func (a *recordingAdapter) Dispatch(call AdapterCall) engine.WebResponse {
+	a.mu.Lock()
+	a.calls = append(a.calls, call)
+	fn := a.reply
+	a.mu.Unlock()
+	if fn != nil {
+		return fn(call)
+	}
+	return engine.WebJSON(200, map[string]any{"ok": true})
+}
+
+func (a *recordingAdapter) snapshot() []AdapterCall {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.calls)
+}
+
+func testAssets() fstest.MapFS {
+	return fstest.MapFS{
+		"dist/.gitkeep":      &fstest.MapFile{Data: []byte("")},
+		"dist/index.html":    &fstest.MapFile{Data: []byte("<!doctype html><title>SSH 简易连接</title>")},
+		"dist/assets/app.js": &fstest.MapFile{Data: []byte("console.log('ready');")},
+	}
+}
+
+func startTestServer(t *testing.T, modify func(*Config)) (*Server, *recordingAdapter, *[]string) {
+	t.Helper()
+	rec := &recordingAdapter{}
+	var opened []string
+	cfg := Config{
+		DataDir:      t.TempDir(),
+		Adapter:      rec,
+		Assets:       testAssets(),
+		OpenBrowser:  func(u string) error { opened = append(opened, u); return nil },
+		IdleTimeout:  30 * time.Second,
+		SessionStale: 4 * time.Second,
+		WatchPulse:   200 * time.Millisecond,
+	}
+	if modify != nil {
+		modify(&cfg)
+	}
+	srv, reused, err := StartOrReuse(cfg)
+	if err != nil {
+		t.Fatalf("StartOrReuse failed: %v", err)
+	}
+	if srv == nil {
+		t.Fatalf("expected owned server, got reused URL %s", reused)
+	}
+	t.Cleanup(srv.Stop)
+	return srv, rec, &opened
+}
+
+func apiCall(t *testing.T, baseURL, method, path, token string, body any, extraHeaders map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		switch v := body.(type) {
+		case string:
+			reader = strings.NewReader(v)
+		case []byte:
+			reader = bytes.NewReader(v)
+		default:
+			raw, err := json.Marshal(v)
+			if err != nil {
+				t.Fatalf("marshal body: %v", err)
+			}
+			reader = bytes.NewReader(raw)
+		}
+	}
+	req, err := http.NewRequest(method, baseURL+path, reader)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	if token != "" {
+		req.Header.Set("X-Token", token)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range extraHeaders {
+		if k == "Host" {
+			req.Host = v
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("HTTP %s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	return resp, data
+}
+
+func TestTokenAuthRequiredBeforeTouchingAdapter(t *testing.T) {
+	srv, rec, _ := startTestServer(t, nil)
+	baseURL := "http://127.0.0.1:" + strings.Split(strings.TrimPrefix(srv.URL(), "http://127.0.0.1:"), "/")[0]
+
+	routes := [][2]string{
+		{http.MethodGet, "/api/instance"},
+		{http.MethodPost, "/api/instance"},
+		{http.MethodGet, "/api/hosts"},
+		{http.MethodGet, "/api/me"},
+		{http.MethodGet, "/api/me/key"},
+		{http.MethodGet, "/api/hosts/office/fingerprint"},
+		{http.MethodPost, "/api/hosts/quick-check"},
+		{http.MethodPost, "/api/hosts/office/test"},
+		{http.MethodPost, "/api/hosts/office/rename"},
+		{http.MethodPost, "/api/hosts/office/edit"},
+		{http.MethodPost, "/api/hosts/office/retrust"},
+		{http.MethodPost, "/api/hosts/office/remove"},
+		{http.MethodPost, "/api/hosts/office/adopt"},
+		{http.MethodPost, "/api/hosts/office/repair"},
+		{http.MethodPost, "/api/hosts/office/terminal"},
+		{http.MethodPost, "/api/clipboard"},
+		{http.MethodPost, "/api/me/folder"},
+		{http.MethodPost, "/api/session"},
+		{http.MethodGet, "/api/session/watch?id=tab-1"},
+	}
+
+	for _, rt := range routes {
+		for _, tok := range []string{"", "wrong-token", srv.Token()[:42] + "X"} {
+			var body any
+			if rt[0] == http.MethodPost {
+				body = map[string]any{"apply": false}
+			}
+			resp, raw := apiCall(t, baseURL, rt[0], rt[1], tok, body, nil)
+			if resp.StatusCode != http.StatusForbidden {
+				t.Fatalf("%s %s (tok=%q): status=%d, want 403", rt[0], rt[1], tok, resp.StatusCode)
+			}
+			if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+				t.Fatalf("unexpected CORS header on %s %s", rt[0], rt[1])
+			}
+			if !strings.Contains(string(raw), `"BAD_TOKEN"`) {
+				t.Fatalf("%s %s body = %s, want BAD_TOKEN", rt[0], rt[1], string(raw))
+			}
+		}
+	}
+	if len(rec.snapshot()) != 0 {
+		t.Fatalf("adapter must not be called on unauthorized requests, got %d calls", len(rec.snapshot()))
+	}
+}
+
+func TestHostAndOriginSpoofingRejected(t *testing.T) {
+	srv, rec, _ := startTestServer(t, nil)
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+
+	badHostResp, _ := apiCall(t, baseURL, http.MethodGet, "/api/hosts", srv.Token(), nil, map[string]string{
+		"Host": "localhost:" + parsed.Port(),
+	})
+	if badHostResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("spoofed Host status = %d, want 403", badHostResp.StatusCode)
+	}
+
+	badStaticHost, _ := apiCall(t, baseURL, http.MethodGet, "/", "", nil, map[string]string{
+		"Host": "evil.example",
+	})
+	if badStaticHost.StatusCode != http.StatusForbidden {
+		t.Fatalf("spoofed Host on / status = %d, want 403", badStaticHost.StatusCode)
+	}
+
+	badOriginResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/hosts/quick-check", srv.Token(), map[string]any{}, map[string]string{
+		"Origin": "http://evil.example",
+	})
+	if badOriginResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("spoofed Origin status = %d, want 403", badOriginResp.StatusCode)
+	}
+
+	goodOriginResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/hosts/quick-check", srv.Token(), map[string]any{}, map[string]string{
+		"Origin": baseURL,
+	})
+	if goodOriginResp.StatusCode != http.StatusOK {
+		t.Fatalf("matching Origin status = %d, want 200", goodOriginResp.StatusCode)
+	}
+	if len(rec.snapshot()) != 1 {
+		t.Fatalf("expected exactly 1 adapter call, got %d", len(rec.snapshot()))
+	}
+}
+
+func TestStaticAssetsAndSecurityHeaders(t *testing.T) {
+	srv, _, _ := startTestServer(t, nil)
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+
+	resp, body := apiCall(t, baseURL, http.MethodGet, "/", "", nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "SSH 简易连接") {
+		t.Fatalf("GET / status=%d body=%s", resp.StatusCode, string(body))
+	}
+	if resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+		resp.Header.Get("Cache-Control") != "no-store" ||
+		resp.Header.Get("Referrer-Policy") != "no-referrer" ||
+		!strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'self'") {
+		t.Fatalf("missing security headers: %v", resp.Header)
+	}
+
+	jsResp, _ := apiCall(t, baseURL, http.MethodGet, "/assets/app.js", "", nil, nil)
+	if jsResp.StatusCode != http.StatusOK || !strings.HasPrefix(jsResp.Header.Get("Content-Type"), "text/javascript") {
+		t.Fatalf("GET /assets/app.js status=%d content-type=%s", jsResp.StatusCode, jsResp.Header.Get("Content-Type"))
+	}
+
+	for _, blocked := range []string{"/.gitkeep", "/dist/.gitkeep", "/missing.js"} {
+		r, _ := apiCall(t, baseURL, http.MethodGet, blocked, "", nil, nil)
+		if r.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET %s status=%d, want 404", blocked, r.StatusCode)
+		}
+	}
+	postRoot, _ := apiCall(t, baseURL, http.MethodPost, "/", "", map[string]any{}, nil)
+	if postRoot.StatusCode != http.StatusNotFound {
+		t.Fatalf("POST / status=%d, want 404", postRoot.StatusCode)
+	}
+}
+
+func TestRouteValidationAndEscapedPathForwarding(t *testing.T) {
+	srv, rec, _ := startTestServer(t, nil)
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+
+	encodedPath := "/api/hosts/" + url.PathEscape("办公室电脑") + "/rename"
+	resp, _ := apiCall(t, baseURL, http.MethodPost, encodedPath, srv.Token(), map[string]any{
+		"newAlias": "家里电脑",
+		"apply":    false,
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("valid rename plan status = %d, want 200", resp.StatusCode)
+	}
+
+	clipResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/clipboard", srv.Token(), map[string]any{
+		"text":    "ssh 办公室电脑",
+		"purpose": "final",
+	}, nil)
+	if clipResp.StatusCode != http.StatusOK {
+		t.Fatalf("clipboard status = %d, want 200", clipResp.StatusCode)
+	}
+
+	calls := rec.snapshot()
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d, want 2", len(calls))
+	}
+	if calls[0].Op != OpChangeHost || calls[0].Path != encodedPath || calls[0].Alias != "办公室电脑" || calls[0].Action != "rename" {
+		t.Fatalf("unexpected call[0]: %+v", calls[0])
+	}
+	if calls[1].Op != OpWriteClipboard || calls[1].Text == nil || *calls[1].Text != "ssh 办公室电脑" || !slices.Equal(calls[1].Formats, engine.FinalClipboardFormats) {
+		t.Fatalf("unexpected call[1]: %+v", calls[1])
+	}
+
+	badCases := []struct {
+		method string
+		path   string
+		body   any
+		status int
+	}{
+		{http.MethodPost, encodedPath, map[string]any{"newAlias": "ok"}, http.StatusBadRequest},
+		{http.MethodPost, encodedPath, map[string]any{"newAlias": "ok", "extra": 1, "apply": false}, http.StatusBadRequest},
+		{http.MethodPost, "/api/hosts/office/repair", map[string]any{"apply": true}, http.StatusConflict},
+		{http.MethodPost, "/api/clipboard", map[string]any{"text": "x", "purpose": "bootstrap"}, http.StatusBadRequest},
+		{http.MethodPost, "/api/hosts/bad%2Falias/test", map[string]any{}, http.StatusBadRequest},
+		{http.MethodPost, "/api/hosts/office/test", "[]", http.StatusBadRequest},
+		{http.MethodPost, "/api/pair/link", map[string]any{}, http.StatusNotFound},
+	}
+	for _, tc := range badCases {
+		r, _ := apiCall(t, baseURL, tc.method, tc.path, srv.Token(), tc.body, nil)
+		if r.StatusCode != tc.status {
+			t.Fatalf("%s %s status=%d, want %d", tc.method, tc.path, r.StatusCode, tc.status)
+		}
+	}
+	if len(rec.snapshot()) != 2 {
+		t.Fatalf("rejected routes must not reach adapter, got %d calls", len(rec.snapshot()))
+	}
+}
+
+func TestSessionWatchReplacementDisconnectAndIdleExit(t *testing.T) {
+	srv, _, _ := startTestServer(t, func(cfg *Config) {
+		cfg.IdleTimeout = 180 * time.Millisecond
+		cfg.WatchPulse = 60 * time.Millisecond
+	})
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+
+	openWatch := func(id string) (*http.Response, *bufio.Reader) {
+		req, err := http.NewRequest(http.MethodGet, baseURL+"/api/session/watch?id="+id, nil)
+		if err != nil {
+			t.Fatalf("NewRequest: %v", err)
+		}
+		req.Header.Set("X-Token", srv.Token())
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("open watch: %v", err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("watch status = %d, want 200", resp.StatusCode)
+		}
+		br := bufio.NewReader(resp.Body)
+		line, err := br.ReadString('\n')
+		if err != nil || line != "connected\n" {
+			t.Fatalf("initial watch line = %q, err = %v", line, err)
+		}
+		return resp, br
+	}
+
+	oldResp, oldReader := openWatch("tab-1")
+	defer oldResp.Body.Close()
+
+	newResp, newReader := openWatch("tab-1")
+	defer newResp.Body.Close()
+
+	if _, err := oldReader.ReadString('\n'); err != io.EOF {
+		t.Fatalf("replaced watcher should reach EOF, got err=%v", err)
+	}
+
+	pulseLine, err := newReader.ReadString('\n')
+	if err != nil || pulseLine != "pulse\n" {
+		t.Fatalf("active watcher should receive pulse, got %q err=%v", pulseLine, err)
+	}
+
+	time.Sleep(250 * time.Millisecond)
+	select {
+	case <-srv.doneCh:
+		t.Fatal("server exited while active watcher was still open")
+	default:
+	}
+
+	closeResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/session", srv.Token(), map[string]any{
+		"id":     "tab-1",
+		"action": "close",
+	}, nil)
+	if closeResp.StatusCode != http.StatusOK {
+		t.Fatalf("session close status = %d", closeResp.StatusCode)
+	}
+	staleHeartbeat, _ := apiCall(t, baseURL, http.MethodPost, "/api/session", srv.Token(), map[string]any{
+		"id":     "tab-1",
+		"action": "heartbeat",
+	}, nil)
+	if staleHeartbeat.StatusCode != http.StatusOK {
+		t.Fatalf("stale heartbeat status = %d", staleHeartbeat.StatusCode)
+	}
+	for {
+		_, readErr := newReader.ReadString('\n')
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			t.Fatalf("unexpected watcher read error: %v", readErr)
+		}
+	}
+
+	select {
+	case <-srv.doneCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not exit after last session closed and idle timeout elapsed")
+	}
+}
+
+func TestSingleInstanceReuseAndDescriptorCleanup(t *testing.T) {
+	dataDir := t.TempDir()
+	var opened []string
+	cfg := Config{
+		DataDir:     dataDir,
+		Adapter:     &recordingAdapter{},
+		Assets:      testAssets(),
+		OpenBrowser: func(u string) error { opened = append(opened, u); return nil },
+		IdleTimeout: 30 * time.Second,
+	}
+
+	srv, reused, err := StartOrReuse(cfg)
+	if err != nil || srv == nil || reused != "" {
+		t.Fatalf("first StartOrReuse: srv=%v reused=%q err=%v", srv, reused, err)
+	}
+	defer srv.Stop()
+
+	recordFile := filepath.Join(dataDir, "web-instance", "owner.json")
+	if _, err := os.Stat(recordFile); err != nil {
+		t.Fatalf("owner.json missing while server alive: %v", err)
+	}
+
+	srv2, reused2, err := StartOrReuse(cfg)
+	if err != nil || srv2 != nil || reused2 != srv.URL() {
+		t.Fatalf("second StartOrReuse: srv2=%v reused2=%q want=%q err=%v", srv2, reused2, srv.URL(), err)
+	}
+	if len(opened) != 2 || opened[0] != srv.URL() || opened[1] != srv.URL() {
+		t.Fatalf("browser open calls = %v, want [%s %s]", opened, srv.URL(), srv.URL())
+	}
+
+	srv.Stop()
+	srv.Wait()
+
+	if _, err := os.Stat(recordFile); !os.IsNotExist(err) {
+		t.Fatalf("owner.json should be removed on stop, stat err = %v", err)
+	}
+
+	srv3, reused3, err := StartOrReuse(cfg)
+	if err != nil || srv3 == nil || reused3 != "" {
+		t.Fatalf("third StartOrReuse after stop: srv3=%v reused3=%q err=%v", srv3, reused3, err)
+	}
+	srv3.Stop()
+}
+
+func TestEngineAdapterSandboxParity(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	data := filepath.Join(root, "data")
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatalf("mkdir .ssh: %v", err)
+	}
+	cfgText := strings.Join([]string{
+		"# BEGIN WINDOWS-SSH-LINK office",
+		"# os: windows",
+		"Host office",
+		"    HostName 192.0.2.10",
+		"    Port 22",
+		"    User xiaoming",
+		"# END WINDOWS-SSH-LINK office",
+		"",
+		"Host rawbox",
+		"    HostName 192.0.2.14",
+		"    Port 2222",
+		"    User ci",
+		"",
+	}, "\r\n")
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(cfgText), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	termLog := filepath.Join(root, "terminal.log")
+	explorerLog := filepath.Join(root, "explorer.log")
+	clipLog := filepath.Join(root, "clipboard.jsonl")
+	t.Setenv("SSH_EASY_LINK_HOME", home)
+	t.Setenv("SSH_EASY_LINK_DATA", data)
+	t.Setenv("SSH_EASY_LINK_FAKE_TERMINAL", termLog)
+	t.Setenv("SSH_EASY_LINK_FAKE_EXPLORER", explorerLog)
+	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD", clipLog)
+
+	srv, _, err := StartOrReuse(Config{
+		DataDir:     data,
+		Adapter:     engineAdapter{},
+		Assets:      testAssets(),
+		IdleTimeout: 30 * time.Second,
+	})
+	if err != nil || srv == nil {
+		t.Fatalf("StartOrReuse engineAdapter: %v", err)
+	}
+	defer srv.Stop()
+
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+
+	hostsResp, hostsRaw := apiCall(t, baseURL, http.MethodGet, "/api/hosts", srv.Token(), nil, nil)
+	if hostsResp.StatusCode != http.StatusOK || !strings.Contains(string(hostsRaw), `"alias": "office"`) {
+		t.Fatalf("GET /api/hosts: status=%d body=%s", hostsResp.StatusCode, string(hostsRaw))
+	}
+
+	notManagedResp, notManagedRaw := apiCall(t, baseURL, http.MethodPost, "/api/hosts/rawbox/rename", srv.Token(), map[string]any{
+		"newAlias": "taken",
+		"apply":    false,
+	}, nil)
+	if notManagedResp.StatusCode != http.StatusConflict || !strings.Contains(string(notManagedRaw), `"NOT_MANAGED"`) {
+		t.Fatalf("unmanaged rename: status=%d body=%s", notManagedResp.StatusCode, string(notManagedRaw))
+	}
+
+	dupResp, dupRaw := apiCall(t, baseURL, http.MethodPost, "/api/hosts/office/rename", srv.Token(), map[string]any{
+		"newAlias": "rawbox",
+		"apply":    false,
+	}, nil)
+	if dupResp.StatusCode != http.StatusBadRequest || !strings.Contains(string(dupRaw), `"newAlias"`) {
+		t.Fatalf("duplicate rename: status=%d body=%s", dupResp.StatusCode, string(dupRaw))
+	}
+
+	missingResp, missingRaw := apiCall(t, baseURL, http.MethodPost, "/api/hosts/missing/test", srv.Token(), map[string]any{}, nil)
+	if missingResp.StatusCode != http.StatusNotFound || !strings.Contains(string(missingRaw), `"NO_SUCH_HOST"`) {
+		t.Fatalf("missing host test: status=%d body=%s", missingResp.StatusCode, string(missingRaw))
+	}
+
+	meResp, meRaw := apiCall(t, baseURL, http.MethodGet, "/api/me", srv.Token(), nil, nil)
+	if meResp.StatusCode != http.StatusOK || !strings.Contains(string(meRaw), `"computer"`) {
+		t.Fatalf("GET /api/me: status=%d body=%s", meResp.StatusCode, string(meRaw))
+	}
+
+	keyResp, keyRaw := apiCall(t, baseURL, http.MethodGet, "/api/me/key", srv.Token(), nil, nil)
+	if keyResp.StatusCode != http.StatusOK || !strings.Contains(string(keyRaw), `"publicKey":null`) {
+		t.Fatalf("GET /api/me/key: status=%d body=%s", keyResp.StatusCode, string(keyRaw))
+	}
+
+	folderResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/me/folder", srv.Token(), map[string]any{}, nil)
+	if folderResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/me/folder status=%d", folderResp.StatusCode)
+	}
+	expBytes, err := os.ReadFile(explorerLog)
+	if err != nil || !strings.Contains(string(expBytes), ".ssh") {
+		t.Fatalf("explorer log = %q err=%v", string(expBytes), err)
+	}
+
+	termResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/hosts/office/terminal", srv.Token(), map[string]any{}, nil)
+	if termResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/hosts/office/terminal status=%d", termResp.StatusCode)
+	}
+	termBytes, err := os.ReadFile(termLog)
+	if err != nil || strings.TrimSpace(string(termBytes)) != "ssh office" {
+		t.Fatalf("terminal log = %q err=%v", string(termBytes), err)
+	}
+
+	clipResp, _ := apiCall(t, baseURL, http.MethodPost, "/api/clipboard", srv.Token(), map[string]any{
+		"text":    "ssh office",
+		"purpose": "final",
+	}, nil)
+	if clipResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/clipboard status=%d", clipResp.StatusCode)
+	}
+	clipBytes, err := os.ReadFile(clipLog)
+	if err != nil || !strings.Contains(string(clipBytes), `"ssh office"`) {
+		t.Fatalf("clipboard log = %q err=%v", string(clipBytes), err)
+	}
+}
+
+func TestDefaultAdapterBuildTagIsolationAndE2ECallback(t *testing.T) {
+	var mu sync.Mutex
+	var received []AdapterCall
+	const secret = "e2e-test-secret"
+	cb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-E2E-Secret") != secret || r.Method != http.MethodPost || r.URL.Path != "/adapter" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		var call AdapterCall
+		if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		received = append(received, call)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`{"status":200,"payload":{"hosts":[{"alias":"from-e2e"}]}}`))
+	}))
+	defer cb.Close()
+
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	data := filepath.Join(root, "data")
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatalf("mkdir .ssh: %v", err)
+	}
+	t.Setenv("SSH_EASY_LINK_HOME", home)
+	t.Setenv("SSH_EASY_LINK_DATA", data)
+	t.Setenv("SSH_EASY_LINK_E2E_URL", cb.URL+"/adapter")
+	t.Setenv("SSH_EASY_LINK_E2E_SECRET", secret)
+
+	srv, _, err := StartOrReuse(Config{
+		DataDir:     data,
+		Assets:      testAssets(),
+		IdleTimeout: 30 * time.Second,
+	})
+	if err != nil || srv == nil {
+		t.Fatalf("StartOrReuse: %v", err)
+	}
+	defer srv.Stop()
+
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+	resp, raw := apiCall(t, baseURL, http.MethodGet, "/api/hosts", srv.Token(), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/hosts status=%d", resp.StatusCode)
+	}
+
+	mu.Lock()
+	count := len(received)
+	mu.Unlock()
+
+	if e2eTestBuild {
+		if count != 1 || !strings.Contains(string(raw), `"from-e2e"`) {
+			t.Fatalf("e2etest build must forward to callback: count=%d body=%s", count, string(raw))
+		}
+	} else {
+		if count != 0 || !strings.Contains(string(raw), `"hosts": []`) {
+			t.Fatalf("production build must ignore SSH_EASY_LINK_E2E_URL: count=%d body=%s", count, string(raw))
+		}
+	}
+}

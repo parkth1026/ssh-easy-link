@@ -24,8 +24,8 @@ test('--version 输出 3.x', () => {
   expect(r.stdout.trim()).toMatch(/^ssh-easy-link 3\.\d+\.\d+$/);
 });
 
-test('不带参数：打印用法，退出码 0', () => {
-  const r = run([], { exe: EXE });
+test('--help：打印用法，退出码 0', () => {
+  const r = run(['--help'], { exe: EXE });
   expect(r.code).toBe(0);
   expect(r.stdout).toContain('connect list');
 });

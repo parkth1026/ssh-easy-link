@@ -1,4 +1,3 @@
-// Command ssh-easy-link is the single-file program. Without arguments it prints usage.
 package main
 
 import (
@@ -6,19 +5,25 @@ import (
 	"os"
 
 	"ssh-easy-link/internal/engine"
+	"ssh-easy-link/internal/web"
 )
 
 func main() {
-	attachConsole()
 	args := os.Args[1:]
-	code := 0
+	if len(args) == 1 && args[0] == engine.InternalClipboardFinal {
+		os.Exit(engine.RunClipboardWorker(os.Stdin))
+	}
+	attachConsole()
 	switch {
-	case len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h")):
+	case len(args) == 0:
+		os.Exit(web.Run(os.Stdout))
+	case len(args) == 1 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h"):
 		fmt.Println(engine.Help)
+		os.Exit(0)
 	case len(args) == 1 && args[0] == "--version":
 		fmt.Println(engine.Product + " " + engine.Version)
+		os.Exit(0)
 	default:
-		code = engine.RunCommand(args, os.Stdout)
+		os.Exit(engine.RunCommand(args, os.Stdout))
 	}
-	os.Exit(code)
 }
