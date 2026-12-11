@@ -83,8 +83,7 @@ func parseSddl(sddl string, canonical func(string) string) securityDescriptor {
 			depth++
 		case c == ')':
 			depth--
-		case depth == 0 && strings.IndexByte("OGDS", c) >= 0 && i+1 < len(sddl) && sddl[i+1] == ':':
-			// A section tag only counts at the top level, never inside an ACE.
+		case depth == 0 && strings.IndexByte("OGDSM", c) >= 0 && i+1 < len(sddl) && sddl[i+1] == ':':
 			marks = append(marks, mark{c, i})
 		}
 	}
@@ -160,6 +159,16 @@ func restoreACL(file, recorded string) error {
 }
 
 func checkACL(file string, allowed, required []string, checkOwner bool) ([]string, error) {
+	if posixModeModel {
+		info, err := os.Lstat(file)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return []string{filepath.Base(file) + " 权限过宽"}, nil
+		}
+		return nil, nil
+	}
 	acl, err := describeACL(file)
 	if err != nil {
 		return nil, err
@@ -189,10 +198,34 @@ func daclIssues(file string, allowed, required []string) ([]string, error) {
 	return checkACL(file, allowed, required, false)
 }
 
+func useWindowsSandboxDACLLock() bool {
+	return localSandboxDir() != "" && !realTokenIsElevated() && supported && !posixModeModel
+}
+
 // setACL gives the file an owner and a protected DACL granting full control to exactly fullAccess, then verifies it.
 func setACL(file, owner string, fullAccess []string, inherit bool) error {
 	if err := noLinks(file); err != nil {
 		return err
+	}
+	if posixModeModel {
+		perm := os.FileMode(0o600)
+		if inherit {
+			perm = 0o700
+		}
+		if err := os.Chmod(file, perm); err != nil {
+			return err
+		}
+		if err := maybeLchownPosixFile(file, owner); err != nil {
+			return err
+		}
+		problems, err := aclIssues(file, fullAccess, fullAccess)
+		if err != nil {
+			return err
+		}
+		if len(problems) > 0 {
+			return fail("ACL 复核失败：%s", strings.Join(problems, "；"))
+		}
+		return nil
 	}
 	flags := ""
 	if inherit {
@@ -241,6 +274,9 @@ func grantOwnerTrioDACL(file string) error {
 	if err := noLinks(file); err != nil {
 		return err
 	}
+	if posixModeModel {
+		return os.Chmod(file, 0o600)
+	}
 	trio, err := ownerTrio()
 	if err != nil {
 		return err
@@ -260,6 +296,10 @@ func lockAuthorizedKeysACL(file string) error {
 	if !supported {
 		return nil
 	}
+	if posixModeModel {
+		me, _ := currentUserSid()
+		return setACL(file, me, nil, false)
+	}
 	allowed := []string{sidAdmins, sidSystem}
 	if !strings.EqualFold(filepath.Base(file), "administrators_authorized_keys") {
 		trio, err := ownerTrio()
@@ -268,7 +308,7 @@ func lockAuthorizedKeysACL(file string) error {
 		}
 		return setACL(file, trio[0], trio, false)
 	}
-	if realTokenIsElevated() || localSandboxDir() == "" {
+	if !useWindowsSandboxDACLLock() {
 		return setACL(file, sidAdmins, allowed, false)
 	}
 	sddl := "D:P(A;;FA;;;" + sidAdmins + ")(A;;FA;;;" + sidSystem + ")"

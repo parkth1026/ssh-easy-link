@@ -116,8 +116,8 @@ func atomicWrite(file, content string) error {
 	return replaceFile(file, temp)
 }
 
-func writeNew(file string, content []byte) error {
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+func writeNewWithMode(file string, content []byte, perm os.FileMode, beforeClose func(*os.File) error) error {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,38 @@ func writeNew(file string, content []byte) error {
 		f.Close()
 		return err
 	}
+	if beforeClose != nil {
+		if err := beforeClose(f); err != nil {
+			f.Close()
+			return err
+		}
+	}
 	return f.Close()
+}
+
+func writeNew(file string, content []byte) error {
+	return writeNewWithMode(file, content, 0o644, nil)
+}
+
+func createNewMode(file, text string, perm os.FileMode) error {
+	if err := noLinks(file); err != nil {
+		return err
+	}
+	return writeNewWithMode(file, []byte(text), perm, nil)
+}
+
+func createNewReportFile(file, text string) error {
+	full := absPath(file)
+	if err := noLinks(full); err != nil {
+		return err
+	}
+	return writeNewWithMode(full, []byte(text), 0o600, func(f *os.File) error {
+		if err := finishReportFile(f, full); err != nil {
+			_ = os.Remove(full)
+			return err
+		}
+		return nil
+	})
 }
 
 func createNew(file, text string) error {

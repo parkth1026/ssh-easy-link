@@ -3,12 +3,15 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
-	"sync"
+	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -19,7 +22,12 @@ import (
 
 // Thin Win32 layer. Everything here is side-effect free unless the name says so.
 
-const supported = true
+const (
+	supported      = true
+	posixModeModel = false
+)
+
+var errUnsupported = errors.New("仅支持 Windows x64、Linux x64 与 macOS arm64。")
 
 var (
 	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
@@ -344,3 +352,37 @@ func firewallRulePeers(name string, port int) ([]string, bool) {
 	}
 	return peers, true
 }
+
+func defaultPlatformName() string { return "windows" }
+
+func defaultUserHome() string {
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+func defaultUserName() string {
+	if name := os.Getenv("USERNAME"); name != "" {
+		return name
+	}
+	if u, err := user.Current(); err == nil {
+		return lastSegment(u.Username)
+	}
+	return ""
+}
+
+func defaultDataDir(userHome string) string {
+	local := cmp.Or(os.Getenv("LOCALAPPDATA"), filepath.Join(userHome, "AppData", "Local"))
+	return filepath.Join(local, "WindowsSshLink")
+}
+
+func toolSearchDirs() []string {
+	return []string{
+		filepath.Join(system32(), "OpenSSH"),
+		filepath.Join(cmp.Or(os.Getenv("ProgramFiles"), `C:\Program Files`), "OpenSSH"),
+	}
+}
+
+func toolExeSuffix() string { return ".exe" }
+
+func maybeLchownPosixFile(string, string) error { return nil }
+func finishReportFile(*os.File, string) error   { return nil }

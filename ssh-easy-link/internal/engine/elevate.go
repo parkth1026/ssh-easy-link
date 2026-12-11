@@ -22,15 +22,21 @@ type elevateLogEntry struct {
 	Mode string   `json:"mode"`
 }
 
-func uacCancelledResponse(role, action string) WebResponse {
+func elevationFailureResponse(role, action, detail string, cancelled bool) WebResponse {
 	r := NewReport()
 	r.Role = role
 	r.Action = action
 	r.Executed = false
-	r.Add("提权", "FAIL", "你取消了管理员确认，什么都没有改。", "")
+	r.Add("提权", "FAIL", detail, "")
 	r.Meta.Set("needsAdmin", true)
-	r.Meta.Set("cancelled", true)
+	if cancelled {
+		r.Meta.Set("cancelled", true)
+	}
 	return WebJSON(200, r)
+}
+
+func uacCancelledResponse(role, action string) WebResponse {
+	return elevationFailureResponse(role, action, "你取消了管理员确认，什么都没有改。", true)
 }
 
 func elevatedChildEnv(base []string) []string {
@@ -59,7 +65,13 @@ func readElevatedReportFile(reportPath string) ([]byte, error) {
 	return raw, nil
 }
 
-func RunElevatedCLI(ctx context.Context, args []string, role, action string) WebResponse {
+func runWithElevatedReportFile(
+	ctx context.Context,
+	args []string,
+	role, action string,
+	useFakeHook bool,
+	invoke func(ctx context.Context, exePath string, fullArgs []string, reportPath string) *WebResponse,
+) WebResponse {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -74,7 +86,7 @@ func RunElevatedCLI(ctx context.Context, args []string, role, action string) Web
 	fullArgs = append(fullArgs, args...)
 	fullArgs = append(fullArgs, "--apply", "--json", "--report-file", reportPath)
 
-	if localSandboxDir() != "" {
+	if useFakeHook && localSandboxDir() != "" {
 		if mode := strings.ToLower(strings.TrimSpace(os.Getenv("SSH_EASY_LINK_FAKE_ELEVATE"))); mode != "" {
 			if logPath := strings.TrimSpace(os.Getenv("SSH_EASY_LINK_ELEVATE_LOG")); logPath != "" {
 				if rawLine, err := Marshal(elevateLogEntry{Args: fullArgs, Mode: mode}); err == nil {
@@ -111,15 +123,26 @@ func RunElevatedCLI(ctx context.Context, args []string, role, action string) Web
 	if err != nil {
 		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
 	}
-	if err := runShellExecuteElevated(ctx, exePath, fullArgs); err != nil {
-		if errors.Is(err, errElevationCancelled) {
-			return uacCancelledResponse(role, action)
-		}
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+	if errResp := invoke(ctx, exePath, fullArgs, reportPath); errResp != nil {
+		return *errResp
 	}
 	raw, err := readElevatedReportFile(reportPath)
 	if err != nil {
 		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
 	}
 	return webReportResponse(raw)
+}
+
+func RunElevatedCLI(ctx context.Context, args []string, role, action string) WebResponse {
+	return runWithElevatedReportFile(ctx, args, role, action, true, func(ctx context.Context, exePath string, fullArgs []string, _ string) *WebResponse {
+		if err := runShellExecuteElevated(ctx, exePath, fullArgs); err != nil {
+			if errors.Is(err, errElevationCancelled) {
+				res := uacCancelledResponse(role, action)
+				return &res
+			}
+			res := WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+			return &res
+		}
+		return nil
+	})
 }

@@ -15,6 +15,7 @@ import (
 )
 
 var Help = Product + " " + Version + ` — 把两台电脑用 SSH 连起来（引擎与 windows-ssh-link 2.1 同一套行为）
+` + Product + `                          启动本机回环网页界面（127.0.0.1 随机端口）
 ` + Product + ` <connect|accept> <action> [选项]
 
 推荐两步（全程只输一次密码）：
@@ -32,6 +33,16 @@ var Help = Product + " " + Version + ` — 把两台电脑用 SSH 连起来（�
   connect remove --alias A [--revoke-remote]     删除连接；--revoke-remote 先收回对方电脑上的钥匙
   connect adopt --alias A                        把手写的 Host 交给本程序管理（原内容一行不改）
   backups                                        列出本工具做过的备份（新的在前）
+
+管理本机被连接端（accept）：
+  accept status                                  查看本机 SSH 服务、端口、密码登录、来源范围与授权钥匙
+  accept stop                                    停止本机 SSH 服务
+  accept autostart --enabled true|false          开关本机 SSH 服务开机自启
+  accept password-login --enabled true|false     开关本机密码登录（零钥匙时拒绝关闭）
+  accept firewall [--peer-ip IP,...]             更新防火墙允许连入的来源 IP（留空表示同网络任何电脑）
+  accept port --port N                           修改本机 SSH 端口、放行防火墙并重启服务
+  accept setup --public-key-file key.pub         添加一把授权公钥并修复权限
+  accept revoke --fingerprint SHA256:...         删除一把授权公钥并修复权限
 
 进阶（不允许密码登录时，手工交接公钥与目标文件）：
   connect check | connect keygen --no-passphrase | connect agent
@@ -102,7 +113,7 @@ func RunCommand(args []string, out io.Writer) int {
 	var engine *Engine
 	options, err := ParseOptions(args)
 	if err == nil && !supported {
-		err = errors.New("需要 64 位 Windows。")
+		err = errUnsupported
 	}
 	if err == nil && options.Has("report-file") {
 		err = checkReportFile(options.Get("report-file", ""))
@@ -126,7 +137,8 @@ func RunCommand(args []string, out io.Writer) int {
 		json = Encode(report)
 	}
 	if options != nil && options.Has("report-file") {
-		if err := createNew(options.Get("report-file", ""), json); err != nil {
+		reportPath := options.Get("report-file", "")
+		if err := createNewReportFile(reportPath, json); err != nil {
 			report.Add("保存报告", "FAIL", err.Error(), "")
 			payload = nil
 			json = Encode(report)

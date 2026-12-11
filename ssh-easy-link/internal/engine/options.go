@@ -114,9 +114,6 @@ func aliasProblem(alias string) string {
 // s/ſ and k/K (Kelvin sign) together and resolve an alias to a different connection.
 func sameAlias(a, b string) bool { return strings.ToLower(a) == strings.ToLower(b) }
 
-// Paths says where the tool reads and writes. Production: the user's profile and %LOCALAPPDATA%\WindowsSshLink
-// (shared with the C# version so its backups stay visible). Tests point SSH_EASY_LINK_HOME / SSH_EASY_LINK_DATA at a
-// sandbox.
 type Paths struct {
 	Home, Data string
 	sandbox    bool
@@ -137,11 +134,10 @@ func (p Paths) MutationMutex() string {
 }
 
 func CurrentPaths() Paths {
-	userHome, _ := os.UserHomeDir()
+	userHome := defaultUserHome()
 	envHome, envData := os.Getenv("SSH_EASY_LINK_HOME"), os.Getenv("SSH_EASY_LINK_DATA")
-	local := cmp.Or(os.Getenv("LOCALAPPDATA"), filepath.Join(userHome, "AppData", "Local"))
 	home := cmp.Or(envHome, userHome)
-	data := cmp.Or(envData, filepath.Join(local, "WindowsSshLink"))
+	data := cmp.Or(envData, defaultDataDir(userHome))
 	return Paths{Home: absPath(home), Data: absPath(data), sandbox: envHome != "" || envData != ""}
 }
 

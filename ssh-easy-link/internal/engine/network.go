@@ -132,24 +132,22 @@ func tcp(ip string, port int, timeout time.Duration) reach {
 
 const tcpTimeout = 4 * time.Second
 
-// findTool looks in system OpenSSH first (System32\OpenSSH, Program Files\OpenSSH), then PATH — never Git's bundled
-// ssh by accident. SSH_EASY_LINK_<TOOL> overrides it (tests' fake programs).
 func findTool(name string) (string, error) {
 	if override := os.Getenv("SSH_EASY_LINK_" + strings.ReplaceAll(strings.ToUpper(name), "-", "_")); override != "" {
 		return override, nil
 	}
-	dirs := []string{filepath.Join(system32(), "OpenSSH"), filepath.Join(cmp.Or(os.Getenv("ProgramFiles"), `C:\Program Files`), "OpenSSH")}
-	dirs = append(dirs, filepath.SplitList(os.Getenv("PATH"))...)
+	dirs := append(toolSearchDirs(), filepath.SplitList(os.Getenv("PATH"))...)
+	suffix := toolExeSuffix()
 	for _, dir := range dirs {
 		dir = strings.Trim(dir, `"`)
 		if dir == "" {
 			continue
 		}
-		if candidate := filepath.Join(dir, name+".exe"); exists(candidate) {
+		if candidate := filepath.Join(dir, name+suffix); exists(candidate) {
 			return candidate, nil
 		}
 	}
-	return "", fail("找不到 %s.exe，请检查系统 OpenSSH 安装。", name)
+	return "", fail("找不到 %s%s，请检查系统 OpenSSH 安装。", name, suffix)
 }
 
 func systemRoot() string  { return cmp.Or(os.Getenv("SystemRoot"), os.Getenv("windir"), `C:\Windows`) }

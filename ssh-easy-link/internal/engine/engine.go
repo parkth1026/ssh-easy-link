@@ -66,6 +66,7 @@ type Engine struct {
 	paths      Paths
 	runner     Runner
 	host       windowsHost
+	platform   PlatformAdapter
 	Report     *Report
 	snap       *snapshot
 	needsAdmin bool
@@ -74,7 +75,7 @@ type Engine struct {
 }
 
 func New(paths Paths) *Engine {
-	return &Engine{paths: paths, Report: NewReport()}
+	return &Engine{paths: paths, platform: currentPlatformAdapter(paths), Report: NewReport()}
 }
 
 func (e *Engine) key(o *Options) string { return absPath(o.Get("key-path", e.paths.DefaultKey())) }
@@ -200,6 +201,16 @@ func (e *Engine) Execute(o *Options) error {
 }
 
 func (e *Engine) dispatch(o *Options, target *Target) error {
+	if o.Role == "accept" && o.Action != "restore" {
+		if handled, err := e.platform.ApplyAccept(e, o); handled {
+			return err
+		}
+	}
+	if o.Role == "connect" && o.Action != "restore" {
+		if handled, err := e.platform.ApplyConnect(e, o); handled {
+			return err
+		}
+	}
 	switch o.Action {
 	case "serve":
 		if localSandboxDir() != "" {
@@ -288,6 +299,14 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		}
 		if o.Action != "firewall" && o.Has("peer-ip") && !isV4(o.Get("peer-ip", "")) {
 			return nil, usage("--peer-ip 必须为单一有效 IPv4。").withField("peerIp")
+		}
+		if steps, handled, err := e.platform.PlanAccept(e, o); handled {
+			return steps, err
+		}
+	}
+	if o.Role == "connect" {
+		if steps, handled, err := e.platform.PlanConnect(e, o); handled {
+			return steps, err
 		}
 	}
 	switch o.Action {
@@ -936,16 +955,11 @@ func (e *Engine) serverAccountRows(o *Options, s *sshdService) error {
 }
 
 func (e *Engine) validateAndWrite(s *sshdService, text string) error {
-	candidate := s.config + ".ssh-link-check-" + hex32()
-	err := createNew(candidate, text)
-	if err == nil {
-		_, err = e.runner.Must("候选 sshd 配置校验", s.exe, []string{"-t", "-f", candidate}, 20*time.Second, nil)
-	}
-	os.Remove(candidate)
-	if err != nil {
-		return err
-	}
-	return atomicWrite(s.config, text)
+	return validateAndWriteSshdConfigFile(context.Background(), s.config, text, localSandboxDir(), func(ctx context.Context, candidate string) error {
+		res, err := e.runner.RunContext(ctx, s.exe, []string{"-t", "-f", candidate}, 20*time.Second, nil)
+		_, checkErr := requireSuccess(res, err, "候选 sshd 配置校验")
+		return checkErr
+	})
 }
 
 func (e *Engine) ensureService() (*sshdService, error) {
@@ -1624,6 +1638,32 @@ func (e *Engine) rollback(restart bool) {
 	e.Report.Add("文件回退", "WARN", "已恢复记录文件/ACL及新增规则；系统功能/启动类型不自动回退，新目录可能保留。", "")
 }
 
+func (e *Engine) inspectRestoreManifest(m *manifest) (bool, error) {
+	adminPaths, userPaths, err := e.platform.ManagedRestorePaths(e)
+	if err != nil {
+		return false, err
+	}
+	needsAdmin := len(m.CreatedRules) > 0
+	var firstErr error
+	for _, f := range m.Files {
+		isClient := samePath(f.Path, e.paths.Config()) || samePath(f.Path, e.paths.KnownHosts())
+		isUser := slices.ContainsFunc(userPaths, func(p string) bool { return samePath(f.Path, p) })
+		isAdmin := slices.ContainsFunc(adminPaths, func(p string) bool { return samePath(f.Path, p) })
+		if !isClient && !isUser {
+			needsAdmin = true
+		}
+		if !isClient && !isUser && !isAdmin && firstErr == nil {
+			firstErr = errors.New("备份包含非受管路径，拒绝恢复。")
+		}
+	}
+	for _, rule := range m.CreatedRules {
+		if !rulePattern.MatchString(rule) && firstErr == nil {
+			firstErr = errors.New("备份含未知规则。")
+		}
+	}
+	return needsAdmin, firstErr
+}
+
 func (e *Engine) loadRestore(file string) (*manifest, string, error) {
 	full := absPath(file)
 	root := absPath(e.paths.Backups()) + string(filepath.Separator)
@@ -1641,48 +1681,11 @@ func (e *Engine) loadRestore(file string) (*manifest, string, error) {
 	if err := validateManifest(m, dir); err != nil {
 		return nil, "", err
 	}
-	var serviceConfig, adminKeys string
-	if sandboxDir := localSandboxDir(); sandboxDir != "" {
-		st, err := loadOrInitSandboxState(sandboxDir)
-		if err != nil {
-			return nil, "", err
-		}
-		serviceConfig = st.SshdConfigPath
-		adminKeys = st.AdminKeysPath
-	} else {
-		service, err := e.host.service()
-		if err != nil {
-			return nil, "", err
-		}
-		if service != nil {
-			serviceConfig = service.config
-		}
-		adminKeys = e.host.adminKeysFile()
+	needsAdmin, err := e.inspectRestoreManifest(m)
+	if err != nil {
+		return nil, "", err
 	}
-	var profileFiles []string
-	for _, f := range m.Files {
-		client := samePath(f.Path, e.paths.Config()) || samePath(f.Path, e.paths.KnownHosts())
-		server := samePath(f.Path, serviceConfig) || samePath(f.Path, adminKeys)
-		if !client && !server && localSandboxDir() == "" {
-			if profileFiles == nil {
-				profileFiles = e.host.profileKeyFiles()
-			}
-			server = slices.ContainsFunc(profileFiles, func(p string) bool { return samePath(f.Path, p) })
-		}
-		if !client && !server {
-			return nil, "", errors.New("备份包含非受管路径，拒绝恢复。")
-		}
-		if server {
-			e.needsAdmin = true
-			if err := requireAdmin(); err != nil {
-				return nil, "", err
-			}
-		}
-	}
-	for _, rule := range m.CreatedRules {
-		if !rulePattern.MatchString(rule) {
-			return nil, "", errors.New("备份含未知规则。")
-		}
+	if needsAdmin {
 		e.needsAdmin = true
 		if err := requireAdmin(); err != nil {
 			return nil, "", err
@@ -1711,42 +1714,8 @@ func (e *Engine) restore(o *Options) error {
 	if err := restoreFiles(m, dir); err != nil {
 		return err
 	}
-	if sandboxDir := localSandboxDir(); sandboxDir != "" {
-		st, err := loadOrInitSandboxState(sandboxDir)
-		if err != nil {
-			return err
-		}
-		if slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, st.SshdConfigPath) }) {
-			if cfgText, err := readTextOr(st.SshdConfigPath, ""); err == nil {
-				st.Port = parseSshdPort(cfgText, st.Port)
-				_ = saveSandboxState(sandboxDir, st)
-			}
-		}
-		if slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, st.AdminKeysPath) }) {
-			e.syncSandboxKeyMetaFromFile(sandboxDir, st)
-		}
-		e.Report.Add("恢复", "PASS", "文件/ACL及该次新增规则已恢复；恢复前状态已另存。未卸载功能或恢复启动类型。", "")
-		return nil
-	}
-	if prodKeys := e.prodAuthorizedKeysPath(); slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, prodKeys) }) {
-		e.syncProdKeyMetaFromFile(prodKeys, "", LocalKey{})
-	}
-	for _, rule := range m.CreatedRules {
-		if err := e.host.removeRule(rule); err != nil {
-			return err
-		}
-	}
-	service, err := e.host.service()
-	if err != nil {
+	if _, err := e.platform.AfterRestore(e, m); err != nil {
 		return err
-	}
-	if service != nil && slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, service.config) }) {
-		if _, err := e.runner.Must("已恢复文件，但 sshd 配置校验失败", service.exe, []string{"-t", "-f", service.config}, 20*time.Second, nil); err != nil {
-			return err
-		}
-		if err := e.host.start(true, false); err != nil {
-			return err
-		}
 	}
 	e.Report.Add("恢复", "PASS", "文件/ACL及该次新增规则已恢复；恢复前状态已另存。未卸载功能或恢复启动类型。", "")
 	return nil

@@ -51,7 +51,15 @@ func newSnapshot(p Paths, purpose, what string) (*snapshot, error) {
 	if err := noLinks(s.directory); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(s.directory, 0o755); err != nil {
+	if err := os.MkdirAll(p.Data, 0o700); err != nil {
+		return nil, err
+	}
+	_ = maybeLchownPosixFile(p.Data, "")
+	if err := os.MkdirAll(p.Backups(), 0o700); err != nil {
+		return nil, err
+	}
+	_ = maybeLchownPosixFile(p.Backups(), "")
+	if err := os.MkdirAll(s.directory, 0o700); err != nil {
 		return nil, err
 	}
 	trio, err := ownerTrio()
@@ -88,7 +96,7 @@ func (s *snapshot) track(file string) error {
 	var content []byte
 	var preSddl string
 	var err error
-	if localSandboxDir() != "" && !realTokenIsElevated() && supported {
+	if useWindowsSandboxDACLLock() {
 		sandboxKeyMu.Lock()
 		content, err = os.ReadFile(file)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -126,8 +134,14 @@ func (s *snapshot) track(file string) error {
 	if err == nil {
 		entry.Existed = true
 		sddl := preSddl
-		if err := os.WriteFile(filepath.Join(s.directory, entry.Copy), content, 0o600); err != nil {
+		copyPath := filepath.Join(s.directory, entry.Copy)
+		if err := os.WriteFile(copyPath, content, 0o600); err != nil {
 			return err
+		}
+		if posixModeModel {
+			if err := maybeLchownPosixFile(copyPath, s.manifest.OperatorSid); err != nil {
+				return err
+			}
 		}
 		sum := sha256Hex(content)
 		entry.Sddl, entry.Sha256 = &sddl, &sum
@@ -140,6 +154,16 @@ var (
 	windowsAbs = regexp.MustCompile(`^[a-zA-Z]:\\|^\\\\`)
 	copyName   = regexp.MustCompile(`^\d+\.bin$`)
 )
+
+func isBackupAbsPath(p string) bool {
+	if localSandboxDir() != "" {
+		return strings.HasPrefix(p, "/") || windowsAbs.MatchString(p)
+	}
+	if posixModeModel {
+		return strings.HasPrefix(p, "/")
+	}
+	return windowsAbs.MatchString(p)
+}
 
 func validateManifest(m *manifest, dir string) error {
 	me, err := currentUserSid()
@@ -157,7 +181,7 @@ func validateManifest(m *manifest, dir string) error {
 		if err := noLinks(f.Path); err != nil {
 			return err
 		}
-		if !windowsAbs.MatchString(f.Path) {
+		if !isBackupAbsPath(f.Path) {
 			return errors.New("备份路径必须为绝对路径。")
 		}
 		if !copyName.MatchString(f.Copy) {
@@ -193,7 +217,7 @@ func restoreFiles(m *manifest, dir string) error {
 	if err := validateManifest(m, dir); err != nil {
 		return err
 	}
-	useSandboxLock := localSandboxDir() != "" && !realTokenIsElevated() && supported
+	useSandboxLock := useWindowsSandboxDACLLock()
 	if useSandboxLock {
 		sandboxKeyMu.Lock()
 		defer sandboxKeyMu.Unlock()
