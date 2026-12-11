@@ -24,6 +24,7 @@ export type IconName =
   | 'alert'
   | 'info'
   | 'file'
+  | 'eye'
   | 'sun'
   | 'moon';
 
@@ -123,6 +124,12 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
       <path d="M14 3v5h5" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
     </>
   ),
   sun: (

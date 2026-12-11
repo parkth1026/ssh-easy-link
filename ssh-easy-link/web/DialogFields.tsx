@@ -1,5 +1,6 @@
-import type { FormEvent, RefObject } from 'react';
+import { useLayoutEffect, type FormEvent, type RefObject } from 'react';
 import { Icon } from './icons';
+import { groupedFingerprint } from './pairHelpers';
 import type { HostFingerprints, HostItem, ManagementAction, ReportRow } from './types';
 
 export type FieldKey = 'newAlias' | 'ip' | 'port' | 'user';
@@ -12,13 +13,7 @@ export interface DialogDraft {
   revokeRemote: boolean;
   trustChecked: boolean;
   showPassword: boolean;
-}
-
-function groupedFingerprint(value?: string | null): string {
-  if (!value) return '无法读取指纹';
-  const index = value.indexOf(':');
-  if (index < 0) return value;
-  return `${value.slice(0, index + 1)} ${value.slice(index + 1).replace(/(.{4})(?=.)/g, '$1 ')}`;
+  repairPassword: string;
 }
 
 function FieldInput({
@@ -177,31 +172,43 @@ function RetrustComparisonFields({
 function RepairPasswordField({
   host,
   firstInputRef,
+  repairPassword,
   showPassword,
   applying,
+  onRepairPasswordChange,
   onTogglePassword,
 }: {
   host: HostItem;
   firstInputRef: RefObject<HTMLInputElement | null>;
+  repairPassword: string;
   showPassword: boolean;
   applying: boolean;
+  onRepairPasswordChange: (next: string) => void;
   onTogglePassword: () => void;
 }) {
+  useLayoutEffect(() => {
+    const input = firstInputRef.current;
+    if (!input) return;
+    input.removeAttribute('value');
+    if (input.value !== repairPassword) {
+      input.value = repairPassword;
+    }
+  }, [firstInputRef, repairPassword, showPassword]);
+
   return (
     <div className="field">
-      <b>
+      <label className="field-label" htmlFor="dlg-repair-pw">
         对方电脑 <u>{host.user}</u> 的密码
-      </b>
+      </label>
       <span className="pwrow">
         <input
+          id="dlg-repair-pw"
           ref={firstInputRef}
           type={showPassword ? 'text' : 'password'}
-          defaultValue=""
           placeholder="只用一次，不保存"
           autoComplete="off"
-          readOnly
           disabled={applying}
-          aria-label="对方电脑密码"
+          onChange={event => onRepairPasswordChange(event.target.value)}
         />
         <button
           type="button"
@@ -210,6 +217,7 @@ function RepairPasswordField({
           disabled={applying}
           onClick={onTogglePassword}
         >
+          <Icon name="eye" />
           {showPassword ? '隐藏' : '显示'}
         </button>
       </span>
@@ -228,6 +236,7 @@ function DialogUpperFields({
   onNewAliasChange,
   onEditChange,
   onCopyFingerprint,
+  onRepairPasswordChange,
   onTogglePassword,
 }: {
   action: ManagementAction;
@@ -240,6 +249,7 @@ function DialogUpperFields({
   onNewAliasChange: (next: string) => void;
   onEditChange: (next: Pick<DialogDraft, 'ip' | 'portText' | 'user'>) => void;
   onCopyFingerprint: () => void;
+  onRepairPasswordChange: (next: string) => void;
   onTogglePassword: () => void;
 }) {
   switch (action) {
@@ -276,8 +286,10 @@ function DialogUpperFields({
         <RepairPasswordField
           host={host}
           firstInputRef={firstInputRef}
+          repairPassword={draft.repairPassword}
           showPassword={draft.showPassword}
           applying={applying}
+          onRepairPasswordChange={onRepairPasswordChange}
           onTogglePassword={onTogglePassword}
         />
       );
@@ -326,11 +338,6 @@ function DialogLowerFields({
         </label>
       );
     case 'repair':
-      return (
-        <p className="d">
-          本版本仅支持查看重新配对计划。请等待配对工作台提供执行功能，不要输入真实密码。
-        </p>
-      );
     case 'rename':
     case 'edit':
     case 'adopt':
@@ -385,6 +392,7 @@ export function DialogModalShell({
   onNewAliasChange,
   onEditChange,
   onCopyFingerprint,
+  onRepairPasswordChange,
   onTogglePassword,
   onTrustChange,
   onRevokeChange,
@@ -414,6 +422,7 @@ export function DialogModalShell({
   onNewAliasChange: (next: string) => void;
   onEditChange: (next: Pick<DialogDraft, 'ip' | 'portText' | 'user'>) => void;
   onCopyFingerprint: () => void;
+  onRepairPasswordChange: (next: string) => void;
   onTogglePassword: () => void;
   onTrustChange: (checked: boolean) => void;
   onRevokeChange: (checked: boolean) => void;
@@ -447,6 +456,7 @@ export function DialogModalShell({
             onNewAliasChange={onNewAliasChange}
             onEditChange={onEditChange}
             onCopyFingerprint={onCopyFingerprint}
+            onRepairPasswordChange={onRepairPasswordChange}
             onTogglePassword={onTogglePassword}
           />
           <PlanList planning={planning} rows={planRows} />

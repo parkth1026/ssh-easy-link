@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -166,7 +167,10 @@ type HostKey struct {
 
 // knownHostsWith is C# Engine.KnownHostsWith: known_hosts text with the confirmed keys appended. Any existing entry
 // for the host that is not one of allowed stops the operation — a host identity is never silently replaced.
-func knownHostsWith(runner Runner, knownHostsPath, hostID string, allowed, keys []HostKey) (string, error) {
+func knownHostsWith(ctx context.Context, runner Runner, knownHostsPath, hostID string, allowed, keys []HostKey) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := noLinks(knownHostsPath); err != nil {
 		return "", err
 	}
@@ -179,7 +183,7 @@ func knownHostsWith(runner Runner, knownHostsPath, hostID string, allowed, keys 
 		if err != nil {
 			return "", err
 		}
-		found, err := runner.Run(keygen, []string{"-F", hostID, "-f", knownHostsPath}, 20*time.Second, nil)
+		found, err := runner.RunContext(ctx, keygen, []string{"-F", hostID, "-f", knownHostsPath}, 20*time.Second, nil)
 		if err != nil {
 			return "", err
 		}

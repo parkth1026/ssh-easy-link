@@ -14,6 +14,7 @@ import { deriveFullTestOutcome } from './checks';
 import { HostDetailView } from './HostDetailView';
 import { HostListView } from './HostListView';
 import { ManagementDialog } from './ManagementDialog';
+import { PairWorkspace } from './PairWorkspace';
 import {
   DisconnectedCard,
   ErrorBanner,
@@ -250,14 +251,24 @@ function useHostDetailActions({
       if (action === 'edit') {
         await runFullTest(alias);
       }
+      if (action === 'repair') {
+        setErrorBanner(null);
+        setReports(prev => omitRecordKey(prev, alias));
+        setResults(prev => ({
+          ...prev,
+          [alias]: { alias, mode: 'pubkey', state: 'ok' },
+        }));
+      }
     },
     [
       isDisconnected,
       loadHostsOnly,
       openList,
       runFullTest,
+      setErrorBanner,
       setFingerprints,
       setReports,
+      setResults,
       updateView,
       viewRef,
     ],
@@ -331,6 +342,8 @@ function useHostDetailActions({
 }
 
 function MainPageView({
+  apiClient,
+  identity,
   view,
   hosts,
   results,
@@ -342,19 +355,19 @@ function MainPageView({
   copiedKey,
   publicKey,
   errorBanner,
+  actions,
+  onHostAdded,
+  onNotify,
+  onError,
   onRedetect,
   onBackToList,
   onCheckAll,
   onOpenPair,
   onOpenDetail,
-  onFullTest,
-  onOpenTerminal,
-  onCopyText,
-  onFetchFingerprint,
   onOpenManagement,
-  onCopyPublicKey,
-  onOpenFolder,
 }: {
+  apiClient: ApiClient;
+  identity: LocalIdentity;
   view: ViewState;
   hosts: HostItem[];
   results: Record<string, QuickCheckResult>;
@@ -366,18 +379,16 @@ function MainPageView({
   copiedKey: string;
   publicKey: LocalPublicKey | null;
   errorBanner: ReactNode;
+  actions: HostDetailActions;
+  onHostAdded: () => Promise<HostItem[]>;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
+  onError: (error: unknown) => void;
   onRedetect: () => void;
   onBackToList: () => void;
   onCheckAll: () => void;
   onOpenPair: () => void;
   onOpenDetail: (alias: string) => void;
-  onFullTest: (alias: string) => void;
-  onOpenTerminal: (alias: string) => void;
-  onCopyText: (text: string, key: string) => void;
-  onFetchFingerprint: (alias: string) => void;
   onOpenManagement: (action: ManagementAction, alias: string) => void;
-  onCopyPublicKey: () => void;
-  onOpenFolder: () => void;
 }) {
   if (view.kind === 'disconnected') {
     return <DisconnectedCard onRedetect={onRedetect} />;
@@ -399,16 +410,34 @@ function MainPageView({
         copiedKey={copiedKey}
         errorBanner={errorBanner}
         onBack={onBackToList}
-        onFullTest={() => onFullTest(selectedHost.alias)}
-        onOpenTerminal={() => onOpenTerminal(selectedHost.alias)}
-        onCopyText={onCopyText}
-        onFetchFingerprint={() => onFetchFingerprint(selectedHost.alias)}
+        onFullTest={() => void actions.runFullTest(selectedHost.alias)}
+        onOpenTerminal={() => void actions.handleOpenTerminal(selectedHost.alias)}
+        onCopyText={(text, key) => void actions.copyText(text, key)}
+        onFetchFingerprint={() => void actions.handleFetchFingerprint(selectedHost.alias)}
         onOpenManagement={action => onOpenManagement(action, selectedHost.alias)}
       />
     );
   }
 
-  if (view.kind === 'in' || view.kind === 'backups' || view.kind === 'pair') {
+  if (view.kind === 'pair') {
+    return (
+      <>
+        {errorBanner}
+        <PairWorkspace
+          apiClient={apiClient}
+          identity={identity}
+          hosts={hosts}
+          onBackToList={onBackToList}
+          onHostAdded={onHostAdded}
+          onOpenTerminal={alias => void actions.handleOpenTerminal(alias)}
+          onNotify={onNotify}
+          onError={onError}
+        />
+      </>
+    );
+  }
+
+  if (view.kind === 'in' || view.kind === 'backups') {
     return <PlaceholderView kind={view.kind} onBack={onBackToList} />;
   }
 
@@ -425,11 +454,11 @@ function MainPageView({
       onCheckAll={onCheckAll}
       onOpenPair={onOpenPair}
       onOpenDetail={onOpenDetail}
-      onOpenTerminal={onOpenTerminal}
-      onCopyText={onCopyText}
+      onOpenTerminal={alias => void actions.handleOpenTerminal(alias)}
+      onCopyText={(text, key) => void actions.copyText(text, key)}
       onOpenManagement={onOpenManagement}
-      onCopyPublicKey={onCopyPublicKey}
-      onOpenFolder={onOpenFolder}
+      onCopyPublicKey={() => void actions.handleCopyPublicKey()}
+      onOpenFolder={() => void actions.handleOpenFolder()}
     />
   );
 }
@@ -467,6 +496,7 @@ function WorkbenchLayout({
   modal,
   apiClient,
   actions,
+  onHostAdded,
   onThemeChange,
   onRedetect,
   onBackToList,
@@ -499,6 +529,7 @@ function WorkbenchLayout({
   modal: ActiveModal | null;
   apiClient: ApiClient;
   actions: HostDetailActions;
+  onHostAdded: () => Promise<HostItem[]>;
   onThemeChange: (next: ThemeMode) => void;
   onRedetect: () => void;
   onBackToList: () => void;
@@ -544,6 +575,8 @@ function WorkbenchLayout({
         <main className="main" id="main">
           <div className="page">
             <MainPageView
+              apiClient={apiClient}
+              identity={identity}
               view={view}
               hosts={hosts}
               results={results}
@@ -555,18 +588,16 @@ function WorkbenchLayout({
               copiedKey={copiedKey}
               publicKey={publicKey}
               errorBanner={bannerNode}
+              actions={actions}
+              onHostAdded={onHostAdded}
+              onNotify={onNotify}
+              onError={onError}
               onRedetect={onRedetect}
               onBackToList={onBackToList}
               onCheckAll={onCheckAll}
               onOpenPair={onOpenPair}
               onOpenDetail={onOpenDetail}
-              onFullTest={alias => void actions.runFullTest(alias)}
-              onOpenTerminal={alias => void actions.handleOpenTerminal(alias)}
-              onCopyText={(text, key) => void actions.copyText(text, key)}
-              onFetchFingerprint={alias => void actions.handleFetchFingerprint(alias)}
               onOpenManagement={onOpenManagement}
-              onCopyPublicKey={() => void actions.handleCopyPublicKey()}
-              onOpenFolder={() => void actions.handleOpenFolder()}
             />
           </div>
         </main>
@@ -853,6 +884,7 @@ export function App() {
       modal={modal}
       apiClient={apiClient}
       actions={actions}
+      onHostAdded={loadHostsOnly}
       onThemeChange={setTheme}
       onRedetect={() => void initialize()}
       onBackToList={navigateBackToList}

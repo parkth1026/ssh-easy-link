@@ -4,6 +4,36 @@ export type ThemeMode = '' | 'light' | 'dark';
 
 export type HostOS = 'windows' | 'macos' | 'linux' | null;
 
+export type PairOS = 'windows' | 'macos' | 'linux';
+
+export interface BootstrapInfo {
+  kind: 'command' | 'manual';
+  shell: PairOS;
+  text?: string;
+  length?: number;
+}
+
+export type ProbeNotReadyReason = 'PORT_CLOSED' | 'NOT_SSH' | 'PASSWORD_DISABLED';
+
+export interface ProbeReadyResponse {
+  ready: boolean;
+  reason?: ProbeNotReadyReason;
+  detectedOs?: PairOS;
+  hostKey?: {
+    fingerprint: string;
+  };
+}
+
+export interface PairLinkPayload {
+  ip: string;
+  port: number;
+  user: string;
+  alias: string;
+  os: PairOS;
+  fingerprint?: string;
+  password: string;
+}
+
 export type ReportRowState = 'PASS' | 'FAIL' | 'PLAN' | 'SKIP' | 'INFO' | 'WARN';
 
 export interface ReportRow {
@@ -29,6 +59,11 @@ export interface EngineReport {
     needsAdmin?: boolean;
     field?: string;
     Alias?: string;
+    retry?: 'bootstrap' | 'password' | 'all';
+    rolledBack?: boolean;
+    clipboard?: string;
+    clipboardProcess?: string;
+    clipboardMessage?: string;
     [key: string]: unknown;
   };
 }
@@ -83,6 +118,7 @@ export interface HostFingerprints {
 
 export interface ActionAck {
   ok: boolean;
+  process?: string;
   message?: string;
 }
 

@@ -557,6 +557,10 @@ type PublicHost struct {
 }
 
 func clientConfig(existing string, t *Target, key string) (string, error) {
+	return clientConfigWithOS(existing, t, key, "")
+}
+
+func clientConfigWithOS(existing string, t *Target, key, targetOS string) (string, error) {
 	if err := validateTarget(t); err != nil {
 		return "", err
 	}
@@ -570,7 +574,9 @@ func clientConfig(existing string, t *Target, key string) (string, error) {
 		return "", errors.New("重复受管区块。")
 	}
 	osText := ""
-	if len(found) == 1 {
+	if ValidPairOS(targetOS) {
+		osText = "# os: " + targetOS
+	} else if len(found) == 1 {
 		for _, l := range splitLines(found[0]) {
 			if osLine.MatchString(l.text) {
 				osText = l.text

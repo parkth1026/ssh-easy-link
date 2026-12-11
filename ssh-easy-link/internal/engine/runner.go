@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -61,7 +62,11 @@ func jsTrim(s string) string {
 
 // Run is non-interactive: stdin closed, no console window, stdout/stderr captured. At the timeout the whole process
 // tree is ended.
-func (Runner) Run(file string, args []string, timeout time.Duration, env map[string]string) (Result, error) {
+func (rn Runner) Run(file string, args []string, timeout time.Duration, env map[string]string) (Result, error) {
+	return rn.RunContext(context.Background(), file, args, timeout, env)
+}
+
+func (Runner) RunContext(ctx context.Context, file string, args []string, timeout time.Duration, env map[string]string) (Result, error) {
 	exe, argv, err := command(file, args)
 	if err != nil {
 		return Result{}, err
@@ -69,7 +74,7 @@ func (Runner) Run(file string, args []string, timeout time.Duration, env map[str
 	cmd := exec.Command(exe, argv...)
 	cmd.Env = withEnv(env)
 	hideWindow(cmd)
-	return collect(cmd, file, timeout)
+	return collectContext(ctx, cmd, file, timeout)
 }
 
 // RunInteractive lets OpenSSH ask for the password on its own console: stdin/stderr stay attached, only
@@ -95,6 +100,16 @@ func (Runner) RunInteractive(file string, args []string, timeout time.Duration) 
 }
 
 func collect(cmd *exec.Cmd, file string, timeout time.Duration) (Result, error) {
+	return collectContext(context.Background(), cmd, file, timeout)
+}
+
+func collectContext(ctx context.Context, cmd *exec.Cmd, file string, timeout time.Duration) (Result, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	if cmd.Stderr == nil {
@@ -106,7 +121,7 @@ func collect(cmd *exec.Cmd, file string, timeout time.Duration) (Result, error) 
 	if err != nil {
 		return Result{}, fail("无法启动系统命令 %s：%s", filepath.Base(file), err.Error())
 	}
-	var timedOut atomic.Bool
+	var timedOut, canceled atomic.Bool
 	done, killDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(killDone)
@@ -114,6 +129,9 @@ func collect(cmd *exec.Cmd, file string, timeout time.Duration) (Result, error) 
 		defer timer.Stop()
 		select {
 		case <-done:
+		case <-ctx.Done():
+			canceled.Store(true)
+			group.kill()
 		case <-timer.C:
 			timedOut.Store(true)
 			group.kill()
@@ -123,6 +141,9 @@ func collect(cmd *exec.Cmd, file string, timeout time.Duration) (Result, error) 
 	close(done)
 	<-killDone
 	group.close()
+	if canceled.Load() {
+		return Result{ExitCode: -1, Stdout: jsTrim(out.String()), Stderr: jsTrim(errOut.String())}, ctx.Err()
+	}
 	if timedOut.Load() {
 		return Result{}, &TimeoutError{fmt.Sprintf("%s 超时（%ss），已终止进程树。", filepath.Base(file), seconds(timeout))}
 	}

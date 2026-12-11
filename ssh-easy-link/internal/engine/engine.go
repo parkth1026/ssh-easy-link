@@ -5,6 +5,7 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -106,11 +107,15 @@ func (e *Engine) where() *hostLookup {
 var sshEnv = map[string]string{"SSH_ASKPASS_REQUIRE": "never", "DISPLAY": ""}
 
 func (e *Engine) ssh(args []string, timeout time.Duration) (Result, error) {
+	return e.sshContext(context.Background(), args, timeout)
+}
+
+func (e *Engine) sshContext(ctx context.Context, args []string, timeout time.Duration) (Result, error) {
 	ssh, err := findTool("ssh")
 	if err != nil {
 		return Result{}, err
 	}
-	return e.runner.Run(ssh, args, timeout, sshEnv)
+	return e.runner.RunContext(ctx, ssh, args, timeout, sshEnv)
 }
 
 // strictArgs is non-interactive, strict host key, public-key only, no proxy/forwarding — the only way tests and
@@ -555,8 +560,11 @@ func (e *Engine) agent() error {
 	return nil
 }
 
-func (e *Engine) verifyAlias(t *Target) error {
-	g, err := e.ssh([]string{"-G", "-F", e.paths.Config(), t.Alias}, 20*time.Second)
+func (e *Engine) verifyAlias(ctx context.Context, t *Target) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	g, err := e.sshContext(ctx, []string{"-G", "-F", e.paths.Config(), t.Alias}, 20*time.Second)
 	if _, err := requireSuccess(g, err, "ssh -G"); err != nil {
 		return err
 	}
@@ -576,7 +584,7 @@ func (e *Engine) writeClientConfig(text string, t *Target) error {
 	if err := atomicWrite(e.paths.Config(), text); err != nil {
 		return err
 	}
-	if err := e.verifyAlias(t); err != nil {
+	if err := e.verifyAlias(context.Background(), t); err != nil {
 		return err
 	}
 	return ownerOnly(e.paths.Config())
@@ -639,7 +647,7 @@ func (e *Engine) trust(o *Options, t *Target) error {
 			return err
 		}
 	}
-	text, err := knownHostsWith(e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, keys)
+	text, err := knownHostsWith(context.Background(), e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, keys)
 	if err != nil {
 		return err
 	}
@@ -655,7 +663,7 @@ func (e *Engine) trust(o *Options, t *Target) error {
 // test is C# Engine.Test: effective config, TCP, strict key login, whoami, hostname (+ optional codex).
 func (e *Engine) test(o *Options, t *Target, key string) error {
 	r := e.Report
-	if err := e.verifyAlias(t); err != nil {
+	if err := e.verifyAlias(context.Background(), t); err != nil {
 		return err
 	}
 	r.Add("有效配置", "PASS", fmt.Sprintf("%s@%s:%d", t.User, t.Ip, t.Port), "")
@@ -1069,14 +1077,18 @@ func (e *Engine) serviceHostKeys(s *sshdService) ([]HostKey, error) {
 // probeAuthMethods asks which auth methods the server offers before any credential is sent (-v +
 // PreferredAuthentications=none). ok=false when ssh is missing or the line is absent.
 func (e *Engine) probeAuthMethods(ip string, port int, user, knownHosts string) (string, bool) {
+	return e.probeAuthMethodsContext(context.Background(), ip, port, user, knownHosts)
+}
+
+func (e *Engine) probeAuthMethodsContext(ctx context.Context, ip string, port int, user, knownHosts string) (string, bool) {
 	args := []string{"-v", "-F", "none", "-o", "BatchMode=yes", "-o", "PreferredAuthentications=none", "-o", "ConnectTimeout=5", "-o", "UpdateHostKeys=no"}
 	if knownHosts != "" {
 		args = append(args, "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+knownHosts, "-o", "GlobalKnownHostsFile="+knownHosts)
 	} else {
 		args = append(args, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "GlobalKnownHostsFile=NUL")
 	}
-	args = append(args, "-p", strconv.Itoa(port), "-l", user, ip, "exit")
-	probe, err := e.ssh(args, 15*time.Second)
+	args = append(args, "-p", strconv.Itoa(port), "-l", user, dialHost(ip), "exit")
+	probe, err := e.sshContext(ctx, args, 15*time.Second)
 	if err != nil {
 		return "", false
 	}
@@ -1302,11 +1314,15 @@ func (e *Engine) linkTarget(o *Options) (*Target, error) {
 }
 
 func (e *Engine) scanHostKeys(t *Target) ([]HostKey, error) {
+	return e.scanHostKeysContext(context.Background(), t)
+}
+
+func (e *Engine) scanHostKeysContext(ctx context.Context, t *Target) ([]HostKey, error) {
 	keyscan, err := findTool("ssh-keyscan")
 	if err != nil {
 		return nil, err
 	}
-	scan, err := e.runner.Run(keyscan, []string{"-p", strconv.Itoa(t.Port), "-T", "5", t.Ip}, 30*time.Second, nil)
+	scan, err := e.runner.RunContext(ctx, keyscan, []string{"-p", strconv.Itoa(t.Port), "-T", "5", dialHost(t.Ip)}, 30*time.Second, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1452,7 +1468,7 @@ func (e *Engine) link(o *Options) error {
 		r.Add("主机指纹", "WARN", "首次信任："+strings.Join(shown, " / "), "要防中间人，在目标电脑核对该指纹，或下次带 --fingerprint。")
 	}
 	// Check before the password is typed that the scanned keys fit known_hosts ...
-	if _, err := knownHostsWith(e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, t.HostKeys); err != nil {
+	if _, err := knownHostsWith(context.Background(), e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, t.HostKeys); err != nil {
 		return err
 	}
 	remote, err := e.passwordInstall(t, key, pub, "密码登录并写入公钥")
@@ -1460,7 +1476,7 @@ func (e *Engine) link(o *Options) error {
 		return err
 	}
 	// ... and compute the text again afterwards: the login can wait minutes, and other programs may have changed it.
-	knownText, err := knownHostsWith(e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, t.HostKeys)
+	knownText, err := knownHostsWith(context.Background(), e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, t.HostKeys)
 	if err != nil {
 		return err
 	}

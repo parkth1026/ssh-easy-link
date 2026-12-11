@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Icon, OsBadge } from './icons';
+import { formatHostEndpoint } from './pairHelpers';
 import { StatusPill } from './ShellViews';
 import type {
   HostDisplayStatus,
@@ -8,11 +9,6 @@ import type {
   ManagementAction,
   QuickCheckResult,
 } from './types';
-
-function formatHostEndpoint(host: HostItem): string {
-  const portSuffix = host.port === 22 ? '' : `:${host.port}`;
-  return `${host.user}@${host.ip}${portSuffix}`;
-}
 
 function HostRowSubline({
   host,

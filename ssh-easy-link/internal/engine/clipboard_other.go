@@ -8,12 +8,12 @@ func newClipboardNative() (ClipboardNative, error) {
 	return nil, errUnsupported
 }
 
-func writeClipboardOnOSThread(text string, makeNative func() (ClipboardNative, error)) bool {
+func writeClipboardFormatsOnOSThread(text string, formats []string, makeNative func() (ClipboardNative, error)) (bool, bool, string) {
 	native, err := makeNative()
 	if err != nil || native == nil {
-		return false
+		return false, false, ""
 	}
-	return WriteFinalToNative(text, native, time.Sleep)
+	return WriteClipboardToNative(text, formats, native, time.Sleep)
 }
 
 func startDetachedTerminal(string, string) error {

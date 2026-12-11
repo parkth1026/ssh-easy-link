@@ -84,7 +84,7 @@ func ExceedsUTF16Units(s string, maxUnits int) bool {
 	return false
 }
 
-func webInvalid(field, message string) WebResponse {
+func WebInvalid(field, message string) WebResponse {
 	return WebError(400, "INVALID_FIELD", message, map[string]string{field: message})
 }
 
@@ -96,7 +96,7 @@ func webCodeError(code, field, message string) (WebResponse, bool) {
 		if field == "" {
 			field = "request"
 		}
-		return webInvalid(field, message), true
+		return WebInvalid(field, message), true
 	case "NOT_MANAGED", "BUSY":
 		return WebError(409, code, message, nil), true
 	default:
@@ -168,7 +168,7 @@ func WebQuickCheck() WebResponse {
 
 func validateRouteAlias(alias string) *WebResponse {
 	if alias == "" || strings.ContainsAny(alias, "\r\n\x00") {
-		res := webInvalid("alias", "请输入有效值。")
+		res := WebInvalid("alias", "请输入有效值。")
 		return &res
 	}
 	if strings.HasPrefix(alias, "--") {
@@ -187,7 +187,7 @@ func WebTestHost(alias string) WebResponse {
 	return runCommandJSON([]string{"connect", "test", "--alias", alias, "--json"})
 }
 
-func parseBodyPort(value any) (int, bool) {
+func ParseBodyPort(value any) (int, bool) {
 	switch v := value.(type) {
 	case float64:
 		if math.IsNaN(v) || math.IsInf(v, 0) || math.Trunc(v) != v || v < 1 || v > 65535 {
@@ -226,13 +226,13 @@ func ValidateChangeEnvelope(action string, body map[string]any) (bool, *WebRespo
 		return false, &res
 	}
 	if body == nil {
-		res := webInvalid("apply", "需要明确选择是否执行。")
+		res := WebInvalid("apply", "需要明确选择是否执行。")
 		return false, &res
 	}
 	applyVal, hasApply := body["apply"]
 	apply, applyIsBool := applyVal.(bool)
 	if !hasApply || !applyIsBool {
-		res := webInvalid("apply", "需要明确选择是否执行。")
+		res := WebInvalid("apply", "需要明确选择是否执行。")
 		return false, &res
 	}
 	keys := make([]string, 0, len(body))
@@ -244,14 +244,20 @@ func ValidateChangeEnvelope(action string, body map[string]any) (bool, *WebRespo
 		if k == "apply" {
 			continue
 		}
+		if action == "repair" && apply && k == "password" {
+			continue
+		}
 		if !slices.ContainsFunc(allowed, func(f fieldFlag) bool { return f.field == k }) {
-			res := webInvalid(k, "这个操作不接受该字段。")
+			res := WebInvalid(k, "这个操作不接受该字段。")
 			return false, &res
 		}
 	}
 	if action == "repair" && apply {
-		res := WebError(409, "NOT_READY", "网页重新配对将在下一阶段提供。", nil)
-		return false, &res
+		pw, ok := body["password"].(string)
+		if !ok || !ValidPairPassword(pw) {
+			res := WebInvalid("password", "请输入对方电脑的登录密码。")
+			return false, &res
+		}
 	}
 	return apply, nil
 }
@@ -272,23 +278,23 @@ func ChangeArguments(alias, action string, body map[string]any) ([]string, *WebR
 		case "revokeRemote":
 			b, ok := val.(bool)
 			if !ok {
-				res := webInvalid(spec.field, "需要布尔值。")
+				res := WebInvalid(spec.field, "需要布尔值。")
 				return nil, &res
 			}
 			if b {
 				args = append(args, "--revoke-remote")
 			}
 		case "port":
-			port, ok := parseBodyPort(val)
+			port, ok := ParseBodyPort(val)
 			if !ok {
-				res := webInvalid(spec.field, "端口范围 1–65535。")
+				res := WebInvalid(spec.field, "端口范围 1–65535。")
 				return nil, &res
 			}
 			args = append(args, "--port", strconv.Itoa(port))
 		default:
 			s, ok := val.(string)
 			if !ok || s == "" || !utf8.ValidString(s) || ExceedsUTF16Units(s, 500) || strings.ContainsAny(s, "\x00\r\n") {
-				res := webInvalid(spec.field, "请输入有效值。")
+				res := WebInvalid(spec.field, "请输入有效值。")
 				return nil, &res
 			}
 			if strings.HasPrefix(s, "--") {
@@ -296,7 +302,7 @@ func ChangeArguments(alias, action string, body map[string]any) ([]string, *WebR
 				if spec.field == "newAlias" {
 					msg = aliasProblem(s)
 				}
-				res := webInvalid(spec.field, msg)
+				res := WebInvalid(spec.field, msg)
 				return nil, &res
 			}
 			args = append(args, "--"+spec.flag, s)
@@ -312,6 +318,15 @@ func ChangeArguments(alias, action string, body map[string]any) ([]string, *WebR
 func WebChangeHost(alias, action string, body map[string]any) WebResponse {
 	if errResp := validateRouteAlias(alias); errResp != nil {
 		return *errResp
+	}
+	if action == "repair" {
+		apply, errResp := ValidateChangeEnvelope(action, body)
+		if errResp != nil {
+			return *errResp
+		}
+		if apply {
+			return WebRepairHost(alias, body["password"].(string))
+		}
 	}
 	args, errResp := ChangeArguments(alias, action, body)
 	if errResp != nil {
@@ -384,7 +399,7 @@ func WebOpenTerminal(alias string) WebResponse {
 		return webUsageOrInternal(err)
 	}
 	if aliasProblem(entry.Alias) != "" {
-		return webInvalid("alias", "此原有连接名不能安全地从网页启动，请在自己的终端使用。")
+		return WebInvalid("alias", "此原有连接名不能安全地从网页启动，请在自己的终端使用。")
 	}
 	sshPath, err := findTool("ssh")
 	if err != nil {

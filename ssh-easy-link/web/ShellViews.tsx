@@ -182,17 +182,16 @@ export function DisconnectedCard({ onRedetect }: { onRedetect: () => void }) {
   );
 }
 
-const PLACEHOLDER_HEADINGS: Record<'in' | 'backups' | 'pair', string> = {
+const PLACEHOLDER_HEADINGS: Record<'in' | 'backups', string> = {
   in: '别人连我',
   backups: '备份与恢复',
-  pair: '连一台新电脑',
 };
 
 export function PlaceholderView({
   kind,
   onBack,
 }: {
-  kind: 'in' | 'backups' | 'pair';
+  kind: 'in' | 'backups';
   onBack: () => void;
 }) {
   return (

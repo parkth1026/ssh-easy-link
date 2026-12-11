@@ -25,6 +25,8 @@ const (
 	maxClipboardRequestBytes = maxClipboardTextBytes*6 + 1024
 	clipboardFailMessage     = "无法写入剪贴板，请选中文本手动复制。"
 	clipboardBusyMessage     = "剪贴板被其他程序占用。"
+	clipboardBusyFallback    = "剪贴板被其他程序占用，请手动复制下面命令。"
+	clipboardExitBusy        = 3
 )
 
 var FinalClipboardFormats = []string{
@@ -33,8 +35,14 @@ var FinalClipboardFormats = []string{
 	"ExcludeClipboardContentFromMonitorProcessing",
 }
 
+var BootstrapClipboardFormats = []string{
+	"CanIncludeInClipboardHistory",
+	"CanUploadToCloudClipboard",
+}
+
 type ActionAck struct {
 	OK      bool   `json:"ok"`
+	Process string `json:"process,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
@@ -51,6 +59,7 @@ type ClipboardNative interface {
 	Empty() bool
 	Set(format uint32, memory uintptr) bool
 	Close()
+	OwnerProcessName() string
 }
 
 type clipboardRequest struct {
@@ -65,16 +74,37 @@ type clipboardWire struct {
 	Formats []string `json:"formats"`
 }
 
-func validFinalClipboard(text, purpose string, formats []string) bool {
-	if purpose != "final" || formats == nil || text == "" || len(text) > maxClipboardTextBytes || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return false
+type clipboardWorkerResult struct {
+	ok      bool
+	busy    bool
+	process string
+}
+
+func validClipboardFormats(text, purpose string, formats []string) ([]string, bool) {
+	if formats == nil || text == "" || len(text) > maxClipboardTextBytes || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return nil, false
 	}
-	for _, name := range formats {
-		if !slices.Contains(FinalClipboardFormats, name) {
-			return false
+	switch purpose {
+	case "final":
+		for _, name := range formats {
+			if !slices.Contains(FinalClipboardFormats, name) {
+				return nil, false
+			}
 		}
+		return FinalClipboardFormats, true
+	case "bootstrap":
+		if len(formats) == 0 {
+			return nil, false
+		}
+		for _, name := range formats {
+			if !slices.Contains(BootstrapClipboardFormats, name) {
+				return nil, false
+			}
+		}
+		return BootstrapClipboardFormats, true
+	default:
+		return nil, false
 	}
-	return true
 }
 
 func utf16LEWithNull(text string) []byte {
@@ -87,15 +117,20 @@ func utf16LEWithNull(text string) []byte {
 }
 
 func WriteFinalToNative(text string, native ClipboardNative, delay func(time.Duration)) bool {
+	ok, _, _ := WriteClipboardToNative(text, FinalClipboardFormats, native, delay)
+	return ok
+}
+
+func WriteClipboardToNative(text string, requiredFormats []string, native ClipboardNative, delay func(time.Duration)) (bool, bool, string) {
 	if native == nil {
-		return false
+		return false, false, ""
 	}
 	if delay == nil {
 		delay = time.Sleep
 	}
 	owner := native.CreateWindow()
 	if owner == 0 {
-		return false
+		return false, false, ""
 	}
 	defer native.DestroyWindow(owner)
 
@@ -142,41 +177,55 @@ func WriteFinalToNative(text string, native ClipboardNative, delay func(time.Dur
 	}
 
 	zeroDword := make([]byte, 4)
-	for _, name := range FinalClipboardFormats {
+	for _, name := range requiredFormats {
 		if !prepare(native.Register(name), zeroDword) {
-			return false
+			return false, false, ""
 		}
 	}
 	if !prepare(cfUnicodeText, utf16LEWithNull(text)) {
-		return false
+		return false, false, ""
 	}
 
+	lastOwner := ""
 	for attempt := range 12 {
 		if native.Open(owner) {
 			opened = true
 			break
 		}
+		if p := native.OwnerProcessName(); p != "" {
+			lastOwner = p
+		}
 		if attempt < 11 {
 			delay(35 * time.Millisecond)
 		}
 	}
-	if !opened || !native.Empty() {
-		return false
+	if !opened {
+		if lastOwner == "" {
+			lastOwner = native.OwnerProcessName()
+		}
+		return false, true, lastOwner
+	}
+	if !native.Empty() {
+		return false, false, ""
 	}
 	for i := range pending {
 		if !native.Set(pending[i].format, pending[i].memory) {
-			return false
+			return false, false, ""
 		}
 		pending[i].transferredToOS = true
 	}
-	return true
+	return true, false, ""
 }
 
 func RunClipboardWorker(in io.Reader) int {
-	return runClipboardWorkerWith(in, newClipboardNative)
+	return runClipboardWorkerOut(in, os.Stdout, newClipboardNative)
 }
 
 func runClipboardWorkerWith(in io.Reader, makeNative func() (ClipboardNative, error)) int {
+	return runClipboardWorkerOut(in, io.Discard, makeNative)
+}
+
+func runClipboardWorkerOut(in io.Reader, out io.Writer, makeNative func() (ClipboardNative, error)) int {
 	if in == nil {
 		return 2
 	}
@@ -188,27 +237,83 @@ func runClipboardWorkerWith(in io.Reader, makeNative func() (ClipboardNative, er
 	if err := json.Unmarshal(raw, &req); err != nil || req.Text == nil {
 		return 2
 	}
-	if !validFinalClipboard(*req.Text, req.Purpose, req.Formats) {
+	targetFormats, ok := validClipboardFormats(*req.Text, req.Purpose, req.Formats)
+	if !ok {
 		return 2
 	}
-	if writeClipboardOnOSThread(*req.Text, makeNative) {
+	written, openFailed, ownerProc := writeClipboardFormatsOnOSThread(*req.Text, targetFormats, makeNative)
+	if written {
 		return 0
+	}
+	if openFailed {
+		if out != nil && ownerProc != "" {
+			_, _ = io.WriteString(out, ownerProc)
+		}
+		return clipboardExitBusy
 	}
 	return 2
 }
 
+func clipboardBusyAck(proc string) ActionAck {
+	proc = strings.TrimSpace(proc)
+	if proc != "" {
+		return ActionAck{
+			OK:      false,
+			Process: proc,
+			Message: "剪贴板正被 " + proc + " 占用，请手动复制下面命令。",
+		}
+	}
+	return ActionAck{
+		OK:      false,
+		Message: clipboardBusyFallback,
+	}
+}
+
 func WriteFinalClipboard(text, purpose string, formats []string) ActionAck {
-	return writeFinalClipboardWith(text, purpose, formats, launchClipboardWorker)
+	if purpose != "final" {
+		return ActionAck{OK: false, Message: clipboardFailMessage}
+	}
+	return writeClipboardWith(text, "final", formats, launchClipboardWorkerResult)
+}
+
+func WriteBootstrapClipboard(targetOS string, port int) (ActionAck, *WebResponse) {
+	if targetOS != "windows" && targetOS != "linux" {
+		res := WebInvalid("os", "不支持为该系统生成引导复制命令。")
+		return ActionAck{}, &res
+	}
+	boot, errResp := BuildBootstrap(targetOS, port)
+	if errResp != nil {
+		return ActionAck{}, errResp
+	}
+	if boot.Kind != "command" || boot.Text == "" {
+		res := WebInvalid("os", "不支持为该系统生成引导复制命令。")
+		return ActionAck{}, &res
+	}
+	return writeClipboardWith(boot.Text, "bootstrap", BootstrapClipboardFormats, launchClipboardWorkerResult), nil
 }
 
 func writeFinalClipboardWith(text, purpose string, formats []string, launch func(clipboardWire) (bool, error)) ActionAck {
-	if !validFinalClipboard(text, purpose, formats) {
+	if purpose != "final" {
 		return ActionAck{OK: false, Message: clipboardFailMessage}
+	}
+	return writeClipboardWith(text, purpose, formats, func(wire clipboardWire) (clipboardWorkerResult, error) {
+		ok, err := launch(wire)
+		return clipboardWorkerResult{ok: ok}, err
+	})
+}
+
+func writeClipboardWith(text, purpose string, formats []string, launch func(clipboardWire) (clipboardWorkerResult, error)) ActionAck {
+	targetFormats, ok := validClipboardFormats(text, purpose, formats)
+	if !ok {
+		return ActionAck{OK: false, Message: clipboardFailMessage}
+	}
+	if busyProc := strings.TrimSpace(os.Getenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS")); busyProc != "" {
+		return clipboardBusyAck(busyProc)
 	}
 	wire := clipboardWire{
 		Text:    text,
-		Purpose: "final",
-		Formats: slices.Clone(FinalClipboardFormats),
+		Purpose: purpose,
+		Formats: slices.Clone(targetFormats),
 	}
 	if rec := os.Getenv("SSH_EASY_LINK_FAKE_CLIPBOARD"); rec != "" {
 		if os.Getenv("SSH_EASY_LINK_FAKE_CLIPBOARD_FAIL") == "1" {
@@ -220,11 +325,14 @@ func writeFinalClipboardWith(text, purpose string, formats []string, launch func
 		}
 		return ActionAck{OK: true}
 	}
-	ok, err := launch(wire)
+	res, err := launch(wire)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return ActionAck{OK: false, Message: clipboardBusyMessage}
+		return clipboardBusyAck("")
 	}
-	if err != nil || !ok {
+	if res.busy {
+		return clipboardBusyAck(res.process)
+	}
+	if err != nil || !res.ok {
 		return ActionAck{OK: false, Message: clipboardFailMessage}
 	}
 	return ActionAck{OK: true}
@@ -246,26 +354,39 @@ func appendLineFile(file string, data []byte) error {
 	return closeErr
 }
 
-// launchClipboardWorker runs Win32 clipboard I/O in a disposable child so a hung delayed-rendering owner
+// launchClipboardWorkerResult runs Win32 clipboard I/O in a disposable child so a hung delayed-rendering owner
 // (e.g. RDP/RDM clipboard chain) can be killed after 1200ms without stalling the web server.
-func launchClipboardWorker(wire clipboardWire) (bool, error) {
+func launchClipboardWorkerResult(wire clipboardWire) (clipboardWorkerResult, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return false, err
+		return clipboardWorkerResult{}, err
 	}
 	payload, err := Marshal(wire)
 	if err != nil {
-		return false, err
+		return clipboardWorkerResult{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, InternalClipboardFinal)
 	hideWindow(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
+	var out bytes.Buffer
+	cmd.Stdout = &out
 	cmd.WaitDelay = 200 * time.Millisecond
 	err = cmd.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return false, context.DeadlineExceeded
+		return clipboardWorkerResult{}, context.DeadlineExceeded
 	}
-	return err == nil, nil
+	if err == nil {
+		return clipboardWorkerResult{ok: true}, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == clipboardExitBusy {
+		proc := strings.TrimSpace(out.String())
+		if ExceedsUTF16Units(proc, 128) || strings.ContainsAny(proc, "\r\n\x00") {
+			proc = ""
+		}
+		return clipboardWorkerResult{busy: true, process: proc}, nil
+	}
+	return clipboardWorkerResult{}, nil
 }

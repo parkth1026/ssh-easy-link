@@ -110,7 +110,7 @@ test('所有 M2 API 均校验 X-Token 与 Host/Origin，未授权请求返回 40
   expect(fs.existsSync(ctx.terminalFile)).toBe(false);
 });
 
-test('未知接口返回 404 NOT_FOUND，非法字段或 M3 执行路由返回对应错误码', async () => {
+test('未知接口返回 404 NOT_FOUND，非法字段或缺少必填密码返回 400 INVALID_FIELD', async () => {
   ctx = await startSandboxWeb(managedBlock('fixture-office', { ip: '192.0.2.10' }));
 
   const unknown = await ctx.request('/api/unknown-route');
@@ -126,8 +126,8 @@ test('未知接口返回 404 NOT_FOUND，非法字段或 M3 执行路由返回�
   const repairApply = await ctx.request('/api/hosts/fixture-office/repair', {
     body: { apply: true },
   });
-  expect(repairApply.status).toBe(409);
-  expect(repairApply.json.error.code).toBe('NOT_READY');
+  expect(repairApply.status).toBe(400);
+  expect(repairApply.json.error.code).toBe('INVALID_FIELD');
 });
 
 test('会话观察流可安全替换，关闭会话结束当前观察流', async () => {
