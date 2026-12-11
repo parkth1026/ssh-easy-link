@@ -19,9 +19,16 @@ import (
 )
 
 var (
-	mutating = []string{"serve", "link", "setup", "trust", "keygen", "agent", "restore", "rename", "edit", "retrust", "repair", "remove", "adopt"}
+	mutating = []string{"serve", "link", "setup", "trust", "keygen", "agent", "restore", "rename", "edit", "retrust", "repair", "remove", "adopt", "stop", "autostart", "password-login", "firewall", "port", "revoke"}
 	allowed  = map[string][]string{
 		"accept serve":    {"port", "peer-ip"},
+		"accept stop":           {},
+		"accept autostart":      {"enabled"},
+		"accept password-login": {"enabled"},
+		"accept firewall":       {"peer-ip"},
+		"accept port":           {"port"},
+		"accept revoke":         {"fingerprint"},
+		"accept status":         {},
 		"connect link":    {"host", "user", "alias", "port", "key-path", "fingerprint"},
 		"accept check":    {"peer-ip", "user", "port", "public-key-file"},
 		"accept setup":    {"peer-ip", "user", "port", "public-key-file"},
@@ -165,6 +172,9 @@ func (e *Engine) Execute(o *Options) error {
 	if err != nil {
 		return err
 	}
+	if !r.Success() {
+		return nil
+	}
 	if !isMutating(o.Action) {
 		r.Executed = true
 		return e.dispatch(o, target)
@@ -192,6 +202,9 @@ func (e *Engine) Execute(o *Options) error {
 func (e *Engine) dispatch(o *Options, target *Target) error {
 	switch o.Action {
 	case "serve":
+		if localSandboxDir() != "" {
+			return e.localServe(o)
+		}
 		return e.serve(o)
 	case "link":
 		return e.link(o)
@@ -208,6 +221,9 @@ func (e *Engine) dispatch(o *Options, target *Target) error {
 		if o.Role == "connect" {
 			return e.clientSetup(o, target)
 		}
+		if !o.Has("peer-ip") && !o.Has("user") && o.Has("public-key-file") {
+			return e.localAddKey(o)
+		}
 		return e.serverSetup(o)
 	case "trust":
 		return e.trust(o, target)
@@ -220,6 +236,9 @@ func (e *Engine) dispatch(o *Options, target *Target) error {
 		return e.testAlias(o)
 	case "restore":
 		return e.restore(o)
+	}
+	if o.Role == "accept" {
+		return e.applyLocal(o)
 	}
 	return e.applyManage(o)
 }
@@ -267,7 +286,7 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		if _, err := portOf(o); err != nil {
 			return nil, err
 		}
-		if o.Has("peer-ip") && !isV4(o.Get("peer-ip", "")) {
+		if o.Action != "firewall" && o.Has("peer-ip") && !isV4(o.Get("peer-ip", "")) {
 			return nil, usage("--peer-ip 必须为单一有效 IPv4。").withField("peerIp")
 		}
 	}
@@ -277,6 +296,17 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		port, err := portOf(o)
 		if err != nil {
 			return nil, err
+		}
+		if localSandboxDir() != "" {
+			if !o.Has("port") {
+				if st, err := e.localStatus(); err == nil && st.Service.Port > 0 {
+					port = st.Service.Port
+				}
+			}
+			return []string{
+				fmt.Sprintf("启用并启动本机 SSH 服务（端口 %d）", port),
+				fmt.Sprintf("防火墙放行规则 %s", ruleName("", port)),
+			}, nil
 		}
 		peer := o.Get("peer-ip", "")
 		return []string{
@@ -326,6 +356,9 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 			}
 			return []string{fmt.Sprintf("本机 ~/.ssh/config 更新单个别名 %s → %s@%s:%d，其他连接保留", t.Alias, t.User, t.Ip, t.Port),
 				"改之前备份 ~/.ssh/config 与它的 ACL", "用 ssh -G 复核生效配置"}, nil
+		}
+		if !o.Has("peer-ip") && !o.Has("user") && o.Has("public-key-file") {
+			return e.planLocalAddKey(o)
 		}
 		e.needsAdmin = true
 		for _, k := range []string{"peer-ip", "user"} {
@@ -429,6 +462,9 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		return append(steps, "恢复前先把当前文件另存一份备份", "只恢复文件，不卸载系统组件、不回退服务启动类型，不等于系统完整回滚"), nil
 	case "check":
 		return nil, nil
+	}
+	if o.Role == "accept" {
+		return e.planLocal(o)
 	}
 	return e.planManage(o)
 }
@@ -780,6 +816,15 @@ func (e *Engine) deploy(effective map[string]string, account *localAccount, key 
 	allow := keyAllowed(file, account)
 	if err := setACL(file, allow[0], allow, false); err != nil {
 		return err
+	}
+	if samePath(file, e.prodAuthorizedKeysPath()) {
+		e.syncProdKeyMetaFromFile(file, key.Fingerprint, LocalKey{
+			Comment:     cmp.Or(key.Comment, key.Type),
+			Source:      "manual",
+			Added:       time.Now().Format("2006-01-02"),
+			Fingerprint: key.Fingerprint,
+			File:        filepath.Base(file),
+		})
 	}
 	e.Report.Add("授权公钥与 ACL", "PASS", file+" / "+key.Fingerprint, "")
 	return nil
@@ -1596,19 +1641,29 @@ func (e *Engine) loadRestore(file string) (*manifest, string, error) {
 	if err := validateManifest(m, dir); err != nil {
 		return nil, "", err
 	}
-	service, err := e.host.service()
-	if err != nil {
-		return nil, "", err
-	}
-	serviceConfig := ""
-	if service != nil {
-		serviceConfig = service.config
+	var serviceConfig, adminKeys string
+	if sandboxDir := localSandboxDir(); sandboxDir != "" {
+		st, err := loadOrInitSandboxState(sandboxDir)
+		if err != nil {
+			return nil, "", err
+		}
+		serviceConfig = st.SshdConfigPath
+		adminKeys = st.AdminKeysPath
+	} else {
+		service, err := e.host.service()
+		if err != nil {
+			return nil, "", err
+		}
+		if service != nil {
+			serviceConfig = service.config
+		}
+		adminKeys = e.host.adminKeysFile()
 	}
 	var profileFiles []string
 	for _, f := range m.Files {
 		client := samePath(f.Path, e.paths.Config()) || samePath(f.Path, e.paths.KnownHosts())
-		server := samePath(f.Path, serviceConfig) || samePath(f.Path, e.host.adminKeysFile())
-		if !client && !server {
+		server := samePath(f.Path, serviceConfig) || samePath(f.Path, adminKeys)
+		if !client && !server && localSandboxDir() == "" {
 			if profileFiles == nil {
 				profileFiles = e.host.profileKeyFiles()
 			}
@@ -1655,6 +1710,26 @@ func (e *Engine) restore(o *Options) error {
 	}
 	if err := restoreFiles(m, dir); err != nil {
 		return err
+	}
+	if sandboxDir := localSandboxDir(); sandboxDir != "" {
+		st, err := loadOrInitSandboxState(sandboxDir)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, st.SshdConfigPath) }) {
+			if cfgText, err := readTextOr(st.SshdConfigPath, ""); err == nil {
+				st.Port = parseSshdPort(cfgText, st.Port)
+				_ = saveSandboxState(sandboxDir, st)
+			}
+		}
+		if slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, st.AdminKeysPath) }) {
+			e.syncSandboxKeyMetaFromFile(sandboxDir, st)
+		}
+		e.Report.Add("恢复", "PASS", "文件/ACL及该次新增规则已恢复；恢复前状态已另存。未卸载功能或恢复启动类型。", "")
+		return nil
+	}
+	if prodKeys := e.prodAuthorizedKeysPath(); slices.ContainsFunc(m.Files, func(f manifestFile) bool { return samePath(f.Path, prodKeys) }) {
+		e.syncProdKeyMetaFromFile(prodKeys, "", LocalKey{})
 	}
 	for _, rule := range m.CreatedRules {
 		if err := e.host.removeRule(rule); err != nil {

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -81,7 +83,7 @@ var currentUserSid = sync.OnceValues(func() (string, error) {
 	return user.User.Sid.String(), nil
 })
 
-func isElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+func realTokenIsElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 const securityInfo = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION
 
@@ -296,4 +298,49 @@ func birthTime(info os.FileInfo) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return time.Unix(0, data.CreationTime.Nanoseconds()), true
+}
+
+const firewallRulesKey = `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules`
+
+func firewallRulePeers(name string, port int) ([]string, bool) {
+	raw, ok := registryString(firewallRulesKey, name)
+	if !ok || raw == "" {
+		return nil, false
+	}
+	wantPort := strconv.Itoa(port)
+	active, allow, inbound, tcpProto, portMatch := false, false, false, false, false
+	var peers []string
+	for _, part := range strings.Split(raw, "|") {
+		k, v, hasEq := strings.Cut(part, "=")
+		if !hasEq {
+			continue
+		}
+		switch strings.ToUpper(k) {
+		case "ACTIVE":
+			active = strings.EqualFold(v, "TRUE")
+		case "ACTION":
+			allow = strings.EqualFold(v, "Allow")
+		case "DIR":
+			inbound = strings.EqualFold(v, "In")
+		case "PROTOCOL":
+			tcpProto = v == "6" || strings.EqualFold(v, "TCP")
+		case "LPORT":
+			portMatch = v == wantPort
+		case "RA4":
+			addr := strings.TrimSpace(v)
+			if slash := strings.IndexByte(addr, '/'); slash >= 0 {
+				mask := addr[slash+1:]
+				if mask == "32" || mask == "255.255.255.255" {
+					addr = addr[:slash]
+				}
+			}
+			if isV4(addr) {
+				peers = append(peers, addr)
+			}
+		}
+	}
+	if !active || !allow || !inbound || !tcpProto || !portMatch {
+		return nil, false
+	}
+	return peers, true
 }

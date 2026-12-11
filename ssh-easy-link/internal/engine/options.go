@@ -12,10 +12,10 @@ import (
 )
 
 var (
-	actions    = []string{"serve", "link", "check", "setup", "export", "trust", "test", "keygen", "agent", "restore", "list", "rename", "edit", "retrust", "repair", "remove", "adopt"}
+	actions    = []string{"serve", "link", "check", "setup", "export", "trust", "test", "keygen", "agent", "restore", "list", "rename", "edit", "retrust", "repair", "remove", "adopt", "stop", "autostart", "password-login", "firewall", "port", "revoke", "status"}
 	flagNames  = []string{"apply", "json", "no-passphrase", "check-codex", "check", "revoke-remote"}
 	valueNames = []string{"host", "peer-ip", "local-ip", "user", "alias", "new-alias", "port", "key-path", "public-key-file", "target-file",
-		"fingerprint", "out-file", "manifest", "report-file"}
+		"fingerprint", "out-file", "manifest", "report-file", "enabled"}
 )
 
 // Options holds one parsed command line: no positional arguments, no duplicates, no unknown names, values without

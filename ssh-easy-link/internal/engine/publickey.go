@@ -17,10 +17,15 @@ import (
 )
 
 type PublicKey struct {
-	Line, Type, Blob, Fingerprint string
+	Line, Type, Blob, Comment, Fingerprint string
 }
 
-var publicKeyShape = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))\s+([A-Za-z0-9+/]+={0,2})(?:\s+[^\r\n]*)?$`)
+var publicKeyShape = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+([A-Za-z0-9+/]+={0,2})(?:\s+([^\r\n]*))?$`)
+var revokeFingerprintShape = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{16,64}=*$`)
+
+func ValidRevokeFingerprint(fp string) bool {
+	return revokeFingerprintShape.MatchString(fp)
+}
 
 func parsePublicKey(text string) (*PublicKey, error) {
 	line := jsTrim(text)
@@ -41,7 +46,7 @@ func parsePublicKey(text string) (*PublicKey, error) {
 		return nil, errors.New("公钥类型与内容不一致。")
 	}
 	sum := sha256.Sum256(raw)
-	return &PublicKey{Line: line, Type: m[1], Blob: m[2], Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])}, nil
+	return &PublicKey{Line: line, Type: m[1], Blob: m[2], Comment: jsTrim(m[3]), Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])}, nil
 }
 
 // presentIn reports whether the same type+blob is already present (ignoring comments, keeping options such as from=).
@@ -69,6 +74,91 @@ func mergeKey(existing string, k *PublicKey) string {
 		sep = ""
 	}
 	return trimEOL(existing) + sep + k.Line + "\r\n"
+}
+
+func isSupportedKeyAlgo(token string) bool {
+	switch token {
+	case "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+		"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
+		return true
+	}
+	return false
+}
+
+func parseAuthorizedKeyLine(rawLine string) (*PublicKey, bool) {
+	trimmed := jsTrim(rawLine)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return nil, false
+	}
+	if pub, err := parsePublicKey(trimmed); err == nil {
+		return pub, true
+	}
+	inQuotes := false
+	escaped := false
+	tokenStart := 0
+	for i := 0; i <= len(trimmed); i++ {
+		atEnd := i == len(trimmed)
+		ch := byte(0)
+		if !atEnd {
+			ch = trimmed[i]
+		}
+		if !atEnd && escaped {
+			escaped = false
+			continue
+		}
+		if !atEnd && ch == '\\' && inQuotes {
+			escaped = true
+			continue
+		}
+		if !atEnd && ch == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if atEnd || (!inQuotes && (ch == ' ' || ch == '\t')) {
+			if i > tokenStart {
+				tok := trimmed[tokenStart:i]
+				if isSupportedKeyAlgo(tok) {
+					if pub, err := parsePublicKey(trimmed[tokenStart:]); err == nil {
+						return pub, true
+					}
+				}
+			}
+			tokenStart = i + 1
+		}
+	}
+	return nil, false
+}
+
+func removeKeyByFingerprint(existing, fingerprint string) (string, *PublicKey, bool) {
+	if jsTrim(existing) == "" {
+		return existing, nil, false
+	}
+	eol := eolOf(existing)
+	rawLines := strings.Split(strings.ReplaceAll(existing, "\r\n", "\n"), "\n")
+	hadTrailingNewline := len(rawLines) > 0 && rawLines[len(rawLines)-1] == ""
+	if hadTrailingNewline {
+		rawLines = rawLines[:len(rawLines)-1]
+	}
+	kept := make([]string, 0, len(rawLines))
+	var removed *PublicKey
+	found := false
+	for _, line := range rawLines {
+		if pub, ok := parseAuthorizedKeyLine(line); ok && pub.Fingerprint == fingerprint {
+			if removed == nil {
+				removed = pub
+			}
+			found = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if !found {
+		return existing, nil, false
+	}
+	if len(kept) == 0 {
+		return "", removed, true
+	}
+	return strings.Join(kept, eol) + eol, removed, true
 }
 
 // validate cross-checks parsing and fingerprint with the real ssh-keygen.

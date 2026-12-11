@@ -20,6 +20,13 @@ import (
 	"ssh-easy-link/internal/engine"
 )
 
+func TestMain(m *testing.M) {
+	if os.Getenv(engine.ElevatedChildEnv) == "1" {
+		os.Exit(engine.RunCommand(os.Args[1:], os.Stdout))
+	}
+	os.Exit(m.Run())
+}
+
 type recordingAdapter struct {
 	mu    sync.Mutex
 	calls []AdapterCall
@@ -152,12 +159,24 @@ func TestTokenAuthRequiredBeforeTouchingAdapter(t *testing.T) {
 		{http.MethodGet, "/api/pair/ready?ip=192.0.2.20&port=22"},
 		{http.MethodPost, "/api/pair/link"},
 		{http.MethodPost, "/api/pair/cancel"},
+		{http.MethodGet, "/api/local"},
+		{http.MethodPost, "/api/local/check"},
+		{http.MethodPost, "/api/local/system-settings"},
+		{http.MethodPost, "/api/local/service"},
+		{http.MethodPost, "/api/local/autostart"},
+		{http.MethodPost, "/api/local/password-login"},
+		{http.MethodPost, "/api/local/peers"},
+		{http.MethodPost, "/api/local/port"},
+		{http.MethodPost, "/api/local/keys"},
+		{http.MethodDelete, "/api/local/keys/SHA256%3Atest%2B1%2F2"},
+		{http.MethodGet, "/api/backups"},
+		{http.MethodPost, "/api/backups/20261209-140102/restore"},
 	}
 
 	for _, rt := range routes {
 		for _, tok := range []string{"", "wrong-token", srv.Token()[:42] + "X"} {
 			var body any
-			if rt[0] == http.MethodPost {
+			if rt[0] == http.MethodPost || rt[0] == http.MethodDelete {
 				body = map[string]any{"apply": false}
 			}
 			resp, raw := apiCall(t, baseURL, rt[0], rt[1], tok, body, nil)
@@ -691,5 +710,63 @@ func TestM3PairingAndBootstrapRoutesForwardToAdapter(t *testing.T) {
 	}
 	if calls[5].Op != OpChangeHost || calls[5].Action != "repair" || calls[5].Alias != "office" {
 		t.Fatalf("call[5] = %+v", calls[5])
+	}
+}
+
+func TestM4LocalAndBackupRoutesAndEscapedFingerprint(t *testing.T) {
+	srv, rec, _ := startTestServer(t, nil)
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+	tok := srv.Token()
+
+	rawFP := "SHA256:Xb2kL9pQ1mR4vT7+Y0zN3/F6hJ8sD5gA2uE4iO9QwM"
+	escapedDelete := "/api/local/keys/" + url.PathEscape(rawFP)
+
+	requests := []struct {
+		method string
+		path   string
+		body   any
+		wantOp AdapterOp
+	}{
+		{http.MethodGet, "/api/local", nil, OpGetLocal},
+		{http.MethodPost, "/api/local/check", map[string]any{}, OpLocalCheck},
+		{http.MethodPost, "/api/local/system-settings", map[string]any{}, OpOpenSystemSettings},
+		{http.MethodPost, "/api/local/service", map[string]any{"enabled": true, "apply": false}, OpLocalService},
+		{http.MethodPost, "/api/local/autostart", map[string]any{"enabled": false, "apply": false}, OpLocalAutostart},
+		{http.MethodPost, "/api/local/password-login", map[string]any{"enabled": false, "apply": false}, OpLocalPasswordLogin},
+		{http.MethodPost, "/api/local/peers", map[string]any{"peers": []string{"999.999.1.1"}, "apply": false}, OpLocalPeers},
+		{http.MethodPost, "/api/local/port", map[string]any{"port": 70000, "apply": false}, OpLocalPort},
+		{http.MethodPost, "/api/local/keys", map[string]any{"publicKey": "not-a-valid-key", "apply": false}, OpLocalAddKey},
+		{http.MethodDelete, escapedDelete, map[string]any{"apply": true}, OpLocalRemoveKey},
+		{http.MethodGet, "/api/backups", nil, OpGetBackups},
+		{http.MethodPost, "/api/backups/20261208-102200/restore", map[string]any{"apply": false}, OpRestoreBackup},
+	}
+
+	for _, req := range requests {
+		resp, _ := apiCall(t, baseURL, req.method, req.path, tok, req.body, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s status=%d, want 200", req.method, req.path, resp.StatusCode)
+		}
+	}
+
+	calls := rec.snapshot()
+	if len(calls) != len(requests) {
+		t.Fatalf("calls = %d, want %d", len(calls), len(requests))
+	}
+	for i, req := range requests {
+		if calls[i].Op != req.wantOp {
+			t.Fatalf("calls[%d].Op = %s, want %s", i, calls[i].Op, req.wantOp)
+		}
+	}
+	if calls[9].Fingerprint != rawFP || calls[9].Body["apply"] != true || calls[9].Path != escapedDelete {
+		t.Fatalf("DELETE fingerprint call = %+v, want fp=%q apply=true", calls[9], rawFP)
+	}
+	if calls[11].BackupID != "20261208-102200" || calls[11].Body["apply"] != false {
+		t.Fatalf("restore call = %+v", calls[11])
+	}
+
+	badDelete, _ := apiCall(t, baseURL, http.MethodDelete, escapedDelete, tok, "[]", nil)
+	if badDelete.StatusCode != http.StatusBadRequest {
+		t.Fatalf("DELETE non-object JSON status=%d, want 400", badDelete.StatusCode)
 	}
 }

@@ -6,10 +6,16 @@ import {
   useState,
   type FormEvent,
   type MutableRefObject,
-  type RefObject,
 } from 'react';
 import { ApiError, type ApiClient } from './api';
-import { DialogModalShell, type DialogDraft, type FieldKey } from './DialogFields';
+import {
+  DialogModalShell,
+  extractApiErrorMessage,
+  reportFailureMessage,
+  useModalDialogLifecycle,
+  type DialogDraft,
+  type FieldKey,
+} from './DialogFields';
 import { parsePortToken } from './pairHelpers';
 import type {
   ActiveModal,
@@ -44,11 +50,6 @@ const DIALOG_LABELS: Record<ManagementAction, DialogLabels> = {
   },
 };
 
-function reportFailureMessage(report?: { Rows?: ReportRow[] } | null): string {
-  const failed = report?.Rows?.find(row => row.State === 'FAIL');
-  return failed?.Detail ?? '操作没有完成，请重新核对。';
-}
-
 function resolveSupportedField(action: ManagementAction, raw?: string): FieldKey | null {
   const mapped: FieldKey | null =
     raw === 'host' || raw === 'ip'
@@ -76,8 +77,9 @@ interface ParsedErrorState {
 }
 
 function parseDialogApiError(action: ManagementAction, error: unknown): ParsedErrorState | null {
+  const fallback = extractApiErrorMessage(error, '操作没有完成，请重新核对。');
+  if (fallback === null) return null;
   const apiErr = error instanceof ApiError ? error : null;
-  if (apiErr?.disconnected) return null;
   const body: ApiErrorEnvelope = apiErr?.body ?? {};
   const entries = Object.entries(body.error?.fields ?? {});
   const fieldErrors: Partial<Record<FieldKey, string>> = {};
@@ -94,10 +96,6 @@ function parseDialogApiError(action: ManagementAction, error: unknown): ParsedEr
   let generalError = '';
   if (entries.length === 0 || handledCount !== entries.length) {
     const metaField = resolveSupportedField(action, body.Meta?.field);
-    const fallback =
-      body.error?.message ||
-      (body.Rows ? reportFailureMessage(body) : apiErr?.message) ||
-      (error instanceof Error ? error.message : '操作没有完成，请重新核对。');
     if (metaField) {
       fieldErrors[metaField] = fallback;
     } else {
@@ -351,91 +349,35 @@ function useDialogPlanRunner({
   );
 }
 
-function useDialogLifecycleEffects({
-  action,
-  dialogRef,
-  firstInputRef,
-  cancelBtnRef,
-  closedRef,
-  cleanupClosingRef,
-  generationRef,
-  abortRequests,
-  applying,
-  focusInputNonce,
-}: {
-  action: ManagementAction;
-  dialogRef: RefObject<HTMLDialogElement | null>;
-  firstInputRef: RefObject<HTMLInputElement | null>;
-  cancelBtnRef: RefObject<HTMLButtonElement | null>;
-  closedRef: MutableRefObject<boolean>;
-  cleanupClosingRef: MutableRefObject<boolean>;
-  generationRef: MutableRefObject<number>;
-  abortRequests: () => void;
-  applying: boolean;
-  focusInputNonce: number;
-}): void {
-  useLayoutEffect(() => {
-    closedRef.current = false;
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (!dialog.open) dialog.showModal();
-    const focusInput = action === 'rename' || action === 'edit' || action === 'repair';
-    (focusInput ? firstInputRef.current : cancelBtnRef.current)?.focus({ preventScroll: true });
-    return () => {
-      closedRef.current = true;
-      generationRef.current += 1;
-      abortRequests();
-      if (dialog.open) {
-        cleanupClosingRef.current = true;
-        dialog.close();
-      }
-    };
-  }, [
-    abortRequests,
-    action,
-    cancelBtnRef,
-    cleanupClosingRef,
-    closedRef,
-    dialogRef,
-    firstInputRef,
-    generationRef,
-  ]);
-
-  useLayoutEffect(() => {
-    if (focusInputNonce > 0 && !applying) {
-      firstInputRef.current?.focus({ preventScroll: true });
-    }
-  }, [applying, firstInputRef, focusInputNonce]);
-}
-
 function useInitialDialogPlan({
   action,
   host,
   apiClient,
+  didInitRef,
   closedRef,
   setFingerprints,
   setGeneralError,
   runPlan,
-  abortPlan,
   applyApiError,
 }: {
   action: ManagementAction;
   host: HostItem;
   apiClient: ApiClient;
+  didInitRef: MutableRefObject<boolean>;
   closedRef: MutableRefObject<boolean>;
   setFingerprints: (next: HostFingerprints | null) => void;
   setGeneralError: (next: string) => void;
   runPlan: (body: Record<string, unknown> | null, portInvalid?: boolean) => Promise<void>;
-  abortPlan: () => void;
   applyApiError: (error: unknown) => void;
 }): void {
   useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
     if (action === 'retrust') {
-      let active = true;
       void (async () => {
         try {
           const fp = await apiClient.getFingerprint(host.alias);
-          if (!active || closedRef.current) return;
+          if (closedRef.current) return;
           setFingerprints(fp);
           if (typeof fp.new !== 'string' || !fp.new) {
             setGeneralError('无法读取对方当前身份，不能继续。');
@@ -444,7 +386,6 @@ function useInitialDialogPlan({
           await runPlan({ fingerprint: fp.new });
         } catch (error) {
           if (
-            active &&
             !closedRef.current &&
             !(error instanceof DOMException && error.name === 'AbortError')
           ) {
@@ -452,20 +393,32 @@ function useInitialDialogPlan({
           }
         }
       })();
-      return () => {
-        active = false;
-        abortPlan();
-      };
+      return;
     }
 
     const initial = buildCurrentParams(
       action,
-      { newAlias: host.alias, ip: host.ip, portText: String(host.port), user: host.user, revokeRemote: true },
+      {
+        newAlias: host.alias,
+        ip: host.ip,
+        portText: String(host.port),
+        user: host.user,
+        revokeRemote: true,
+      },
       null,
     );
     void runPlan(initial.body, initial.portInvalid);
-    return () => abortPlan();
-  }, [abortPlan, action, apiClient, applyApiError, closedRef, host, runPlan, setFingerprints, setGeneralError]);
+  }, [
+    action,
+    apiClient,
+    applyApiError,
+    closedRef,
+    didInitRef,
+    host,
+    runPlan,
+    setFingerprints,
+    setGeneralError,
+  ]);
 }
 
 export interface ManagementDialogProps {
@@ -494,15 +447,9 @@ export function ManagementDialog({
   const headingText = typeof config.title === 'function' ? config.title(host) : config.title;
   const destructive = action === 'retrust' || action === 'remove';
 
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const firstInputRef = useRef<HTMLInputElement | null>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-  const generationRef = useRef(0);
-  const closedRef = useRef(false);
-  const cleanupClosingRef = useRef(false);
   const planAbortRef = useRef<AbortController | null>(null);
   const applyAbortRef = useRef<AbortController | null>(null);
-
   const [draft, setDraft] = useState<DialogDraft>(() => ({
     newAlias: host.alias,
     ip: host.ip,
@@ -544,14 +491,22 @@ export function ManagementDialog({
     }
   }, [abortPlan, action, apiClient]);
 
-  const closeModal = useCallback(() => {
-    if (closedRef.current) return;
-    closedRef.current = true;
-    generationRef.current += 1;
-    abortRequests();
-    if (dialogRef.current?.open) dialogRef.current.close();
-    onClose();
-  }, [abortRequests, onClose]);
+  const focusTarget =
+    action === 'rename' || action === 'edit' || action === 'repair' ? 'input' : 'cancel';
+  const {
+    dialogRef,
+    cancelBtnRef,
+    closedRef,
+    generationRef,
+    didInitRef,
+    closeModal,
+    handleDialogClose,
+  } = useModalDialogLifecycle({
+    focusTarget,
+    initialFocusRef: firstInputRef,
+    abortRequests,
+    onClose,
+  });
 
   const applyApiError = useCallback(
     (error: unknown) => {
@@ -581,28 +536,21 @@ export function ManagementDialog({
     setPlanning,
   });
 
-  useDialogLifecycleEffects({
-    action,
-    dialogRef,
-    firstInputRef,
-    cancelBtnRef,
-    closedRef,
-    cleanupClosingRef,
-    generationRef,
-    abortRequests,
-    applying,
-    focusInputNonce,
-  });
+  useLayoutEffect(() => {
+    if (focusInputNonce > 0 && !applying) {
+      firstInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [applying, focusInputNonce]);
 
   useInitialDialogPlan({
     action,
     host,
     apiClient,
+    didInitRef,
     closedRef,
     setFingerprints,
     setGeneralError,
     runPlan,
-    abortPlan,
     applyApiError,
   });
 
@@ -643,7 +591,7 @@ export function ManagementDialog({
     if (applyAbortRef.current === controller) {
       applyAbortRef.current = null;
     }
-    if (!closedRef.current) setApplying(false);
+    if (!closedRef.current && snapshot.version === generationRef.current) setApplying(false);
     if (outcome.kind === 'aborted' || closedRef.current || snapshot.version !== generationRef.current) {
       return;
     }
@@ -697,17 +645,7 @@ export function ManagementDialog({
       onDialogCancel={() => {
         if (!applying) closeModal();
       }}
-      onDialogClose={() => {
-        if (cleanupClosingRef.current) {
-          cleanupClosingRef.current = false;
-          return;
-        }
-        if (closedRef.current || dialogRef.current?.open) return;
-        closedRef.current = true;
-        generationRef.current += 1;
-        abortRequests();
-        onClose();
-      }}
+      onDialogClose={handleDialogClose}
       onSubmit={event => void handleSubmit(event)}
       onCancelClick={closeModal}
       onNewAliasChange={newAlias => {

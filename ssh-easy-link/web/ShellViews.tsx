@@ -182,37 +182,6 @@ export function DisconnectedCard({ onRedetect }: { onRedetect: () => void }) {
   );
 }
 
-const PLACEHOLDER_HEADINGS: Record<'in' | 'backups', string> = {
-  in: '别人连我',
-  backups: '备份与恢复',
-};
-
-export function PlaceholderView({
-  kind,
-  onBack,
-}: {
-  kind: 'in' | 'backups';
-  onBack: () => void;
-}) {
-  return (
-    <>
-      <div className="ph">
-        <h1>{PLACEHOLDER_HEADINGS[kind]}</h1>
-      </div>
-      <div className="card empty">
-        <div className="os">
-          <Icon name="info" />
-        </div>
-        <h2>即将推出</h2>
-        <p>此版本先支持我能连的电脑。</p>
-        <button type="button" className="btn" onClick={onBack}>
-          返回我能连的电脑
-        </button>
-      </div>
-    </>
-  );
-}
-
 export function ErrorBanner({
   banner,
   onCopyDetail,

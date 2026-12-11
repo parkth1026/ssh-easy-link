@@ -23,6 +23,18 @@ const (
 	OpProbeReady     AdapterOp = "probeReady"
 	OpPairLink       AdapterOp = "pairLink"
 	OpPairCancel     AdapterOp = "pairCancel"
+	OpGetLocal           AdapterOp = "getLocal"
+	OpLocalCheck         AdapterOp = "localCheck"
+	OpOpenSystemSettings AdapterOp = "openSystemSettings"
+	OpLocalService       AdapterOp = "localService"
+	OpLocalAutostart     AdapterOp = "localAutostart"
+	OpLocalPasswordLogin AdapterOp = "localPasswordLogin"
+	OpLocalPeers         AdapterOp = "localPeers"
+	OpLocalPort          AdapterOp = "localPort"
+	OpLocalAddKey        AdapterOp = "localAddKey"
+	OpLocalRemoveKey     AdapterOp = "localRemoveKey"
+	OpGetBackups         AdapterOp = "getBackups"
+	OpRestoreBackup      AdapterOp = "restoreBackup"
 )
 
 type AdapterCall struct {
@@ -33,6 +45,8 @@ type AdapterCall struct {
 	Body    map[string]any  `json:"body"`
 	Alias   string          `json:"alias,omitempty"`
 	Action  string          `json:"action,omitempty"`
+	Fingerprint string          `json:"fingerprint,omitempty"`
+	BackupID    string          `json:"backupId,omitempty"`
 	Text    *string         `json:"text,omitempty"`
 	Purpose string          `json:"purpose,omitempty"`
 	Formats []string        `json:"formats,omitempty"`
@@ -101,6 +115,30 @@ func (engineAdapter) Dispatch(call AdapterCall) engine.WebResponse {
 		return engine.WebPairLink(call.Body)
 	case OpPairCancel:
 		return engine.WebPairCancel()
+	case OpGetLocal:
+		return engine.WebGetLocal()
+	case OpLocalCheck:
+		return engine.WebLocalCheck()
+	case OpOpenSystemSettings:
+		return engine.WebOpenSystemSettings()
+	case OpLocalService:
+		return engine.WebLocalService(call.Context, call.Body)
+	case OpLocalAutostart:
+		return engine.WebLocalAutostart(call.Context, call.Body)
+	case OpLocalPasswordLogin:
+		return engine.WebLocalPasswordLogin(call.Context, call.Body)
+	case OpLocalPeers:
+		return engine.WebLocalPeers(call.Context, call.Body)
+	case OpLocalPort:
+		return engine.WebLocalPort(call.Context, call.Body)
+	case OpLocalAddKey:
+		return engine.WebLocalAddKey(call.Context, call.Body)
+	case OpLocalRemoveKey:
+		return engine.WebLocalRemoveKey(call.Context, call.Fingerprint, call.Body)
+	case OpGetBackups:
+		return engine.WebGetBackups()
+	case OpRestoreBackup:
+		return engine.WebRestoreBackup(call.Context, call.BackupID, call.Body)
 	default:
 		return engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil)
 	}

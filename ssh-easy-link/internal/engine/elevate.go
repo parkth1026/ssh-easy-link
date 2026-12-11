@@ -1,0 +1,125 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	ElevatedChildEnv       = "SSH_EASY_LINK_ELEVATED_CHILD"
+	maxElevatedReportBytes = 1024 * 1024
+)
+
+var errElevationCancelled = errors.New("elevation cancelled")
+
+type elevateLogEntry struct {
+	Args []string `json:"args"`
+	Mode string   `json:"mode"`
+}
+
+func uacCancelledResponse(role, action string) WebResponse {
+	r := NewReport()
+	r.Role = role
+	r.Action = action
+	r.Executed = false
+	r.Add("提权", "FAIL", "你取消了管理员确认，什么都没有改。", "")
+	r.Meta.Set("needsAdmin", true)
+	r.Meta.Set("cancelled", true)
+	return WebJSON(200, r)
+}
+
+func elevatedChildEnv(base []string) []string {
+	out := make([]string, 0, len(base)+2)
+	for _, kv := range base {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.EqualFold(k, "SSH_EASY_LINK_FAKE_ADMIN") ||
+			strings.EqualFold(k, "SSH_EASY_LINK_FAKE_ELEVATE") ||
+			strings.EqualFold(k, ElevatedChildEnv) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out,
+		"SSH_EASY_LINK_FAKE_ADMIN=1",
+		"SSH_EASY_LINK_FAKE_ELEVATE=",
+		ElevatedChildEnv+"=1",
+	)
+}
+
+func readElevatedReportFile(reportPath string) ([]byte, error) {
+	raw, err := readBoundedRegularFile(reportPath, maxElevatedReportBytes)
+	if err != nil || len(raw) == 0 {
+		return nil, errors.New("invalid report payload")
+	}
+	return raw, nil
+}
+
+func RunElevatedCLI(ctx context.Context, args []string, role, action string) WebResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tempDir := filepath.Join(CurrentPaths().Data, "elevate-"+hex32())
+	if err := PreparePrivateDir(tempDir); err != nil {
+		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+	}
+	defer os.RemoveAll(tempDir)
+
+	reportPath := filepath.Join(tempDir, "report.json")
+	fullArgs := make([]string, 0, len(args)+4)
+	fullArgs = append(fullArgs, args...)
+	fullArgs = append(fullArgs, "--apply", "--json", "--report-file", reportPath)
+
+	if localSandboxDir() != "" {
+		if mode := strings.ToLower(strings.TrimSpace(os.Getenv("SSH_EASY_LINK_FAKE_ELEVATE"))); mode != "" {
+			if logPath := strings.TrimSpace(os.Getenv("SSH_EASY_LINK_ELEVATE_LOG")); logPath != "" {
+				if rawLine, err := Marshal(elevateLogEntry{Args: fullArgs, Mode: mode}); err == nil {
+					_ = appendLineFile(logPath, append(rawLine, '\n'))
+				}
+			}
+			switch mode {
+			case "cancel":
+				return uacCancelledResponse(role, action)
+			case "allow":
+				exePath, err := os.Executable()
+				if err != nil {
+					return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+				}
+				cmd := exec.Command(exePath, fullArgs...)
+				hideWindow(cmd)
+				cmd.Env = elevatedChildEnv(os.Environ())
+				_, _ = collectContext(ctx, cmd, exePath, 2*time.Minute)
+				if ctx.Err() != nil {
+					return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+				}
+				raw, err := readElevatedReportFile(reportPath)
+				if err != nil {
+					return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+				}
+				return webReportResponse(raw)
+			default:
+				return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+			}
+		}
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+	}
+	if err := runShellExecuteElevated(ctx, exePath, fullArgs); err != nil {
+		if errors.Is(err, errElevationCancelled) {
+			return uacCancelledResponse(role, action)
+		}
+		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+	}
+	raw, err := readElevatedReportFile(reportPath)
+	if err != nil {
+		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+	}
+	return webReportResponse(raw)
+}

@@ -174,15 +174,8 @@ func (h *windowsHost) start(restart, automatic bool) error {
 	if err != nil {
 		return err
 	}
-	if restart && s.state != 1 {
-		stop, err := h.sc("stop", "sshd")
-		if err == nil && stop.ExitCode != 0 && stop.ExitCode != 1062 {
-			_, err = requireSuccess(stop, nil, "停止 sshd")
-		}
-		if err != nil {
-			return err
-		}
-		if err := h.waitState(1); err != nil {
+	if restart {
+		if err := h.stop(); err != nil {
 			return err
 		}
 	}
@@ -200,6 +193,21 @@ func (h *windowsHost) start(restart, automatic bool) error {
 		return h.waitState(4)
 	}
 	return nil
+}
+
+func (h *windowsHost) stop() error {
+	s, err := h.service()
+	if err != nil || s == nil || s.state == 1 {
+		return err
+	}
+	stop, err := h.sc("stop", "sshd")
+	if err == nil && stop.ExitCode != 0 && stop.ExitCode != 1062 {
+		_, err = requireSuccess(stop, nil, "停止 sshd")
+	}
+	if err != nil {
+		return err
+	}
+	return h.waitState(1)
 }
 
 func (h *windowsHost) waitState(wanted uint32) error {

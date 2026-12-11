@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net/url"
 	"os"
@@ -90,7 +89,7 @@ func WebInvalid(field, message string) WebResponse {
 
 func webCodeError(code, field, message string) (WebResponse, bool) {
 	switch code {
-	case "NO_SUCH_HOST":
+	case "NO_SUCH_HOST", "NOT_FOUND":
 		return WebError(404, code, message, nil), true
 	case "INVALID_FIELD":
 		if field == "" {
@@ -219,12 +218,7 @@ func ParseBodyPort(value any) (int, bool) {
 	}
 }
 
-func ValidateChangeEnvelope(action string, body map[string]any) (bool, *WebResponse) {
-	allowed, ok := changeActionFields[action]
-	if !ok {
-		res := WebError(404, "NOT_FOUND", "没有这个接口。", nil)
-		return false, &res
-	}
+func validateApplyEnvelope(body map[string]any, isAllowed func(key string, apply bool) bool) (bool, *WebResponse) {
 	if body == nil {
 		res := WebInvalid("apply", "需要明确选择是否执行。")
 		return false, &res
@@ -241,16 +235,29 @@ func ValidateChangeEnvelope(action string, body map[string]any) (bool, *WebRespo
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		if k == "apply" {
+		if k == "apply" || isAllowed(k, apply) {
 			continue
 		}
+		res := WebInvalid(k, "这个操作不接受该字段。")
+		return false, &res
+	}
+	return apply, nil
+}
+
+func ValidateChangeEnvelope(action string, body map[string]any) (bool, *WebResponse) {
+	allowed, ok := changeActionFields[action]
+	if !ok {
+		res := WebError(404, "NOT_FOUND", "没有这个接口。", nil)
+		return false, &res
+	}
+	apply, errResp := validateApplyEnvelope(body, func(k string, apply bool) bool {
 		if action == "repair" && apply && k == "password" {
-			continue
+			return true
 		}
-		if !slices.ContainsFunc(allowed, func(f fieldFlag) bool { return f.field == k }) {
-			res := WebInvalid(k, "这个操作不接受该字段。")
-			return false, &res
-		}
+		return slices.ContainsFunc(allowed, func(f fieldFlag) bool { return f.field == k })
+	})
+	if errResp != nil {
+		return false, errResp
 	}
 	if action == "repair" && apply {
 		pw, ok := body["password"].(string)
@@ -432,21 +439,6 @@ func WebGetIdentity() WebResponse {
 
 const maxPublicKeyFileBytes = 64 * 1024
 
-func decodeTextBytes(b []byte) string {
-	switch {
-	case len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF:
-		return string(b[3:])
-	case len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE:
-		units := make([]uint16, (len(b)-2)/2)
-		for i := range units {
-			units[i] = uint16(b[2+2*i]) | uint16(b[3+2*i])<<8
-		}
-		return string(utf16.Decode(units))
-	default:
-		return string(b)
-	}
-}
-
 func WebGetPublicKey() WebResponse {
 	type keyPayload struct {
 		Name      string  `json:"name"`
@@ -455,23 +447,11 @@ func WebGetPublicKey() WebResponse {
 	paths := CurrentPaths()
 	name := filepath.Base(paths.DefaultKey())
 	pubFile := paths.DefaultKey() + ".pub"
-	if err := noLinks(pubFile); err != nil {
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
-	}
-	f, err := os.Open(pubFile)
+	raw, err := readBoundedRegularFile(pubFile, maxPublicKeyFileBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return WebJSON(200, keyPayload{Name: name, PublicKey: nil})
 		}
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPublicKeyFileBytes {
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxPublicKeyFileBytes+1))
-	if err != nil || len(raw) > maxPublicKeyFileBytes {
 		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
 	}
 	parsed, err := parsePublicKey(decodeTextBytes(raw))

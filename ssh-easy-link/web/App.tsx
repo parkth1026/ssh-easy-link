@@ -11,14 +11,15 @@ import {
 } from 'react';
 import { ApiError, createApiClient, extractHashToken, type ApiClient } from './api';
 import { deriveFullTestOutcome } from './checks';
+import { BackupView } from './BackupView';
 import { HostDetailView } from './HostDetailView';
 import { HostListView } from './HostListView';
+import { InboundView } from './InboundView';
 import { ManagementDialog } from './ManagementDialog';
 import { PairWorkspace } from './PairWorkspace';
 import {
   DisconnectedCard,
   ErrorBanner,
-  PlaceholderView,
   Sidebar,
   ToastRegion,
 } from './ShellViews';
@@ -91,15 +92,24 @@ function useFeedbackState(isDisconnected: () => boolean) {
     [isDisconnected],
   );
 
+  const reportBanner = useCallback(
+    (banner: AppErrorBanner | null) => {
+      if (banner && isDisconnected()) return;
+      setErrorBanner(banner);
+      if (banner) {
+        notify(banner.message, { error: true });
+      }
+    },
+    [isDisconnected, notify],
+  );
+
   const handleError = useCallback(
     (error: unknown) => {
       if (isDisconnected()) return;
       if (error instanceof ApiError && error.disconnected) return;
-      const banner = buildErrorBanner(error);
-      setErrorBanner(banner);
-      notify(banner.message, { error: true });
+      reportBanner(buildErrorBanner(error));
     },
-    [isDisconnected, notify],
+    [isDisconnected, reportBanner],
   );
 
   const clearFeedbackForDisconnect = useCallback(() => {
@@ -114,6 +124,7 @@ function useFeedbackState(isDisconnected: () => boolean) {
   return {
     errorBanner,
     setErrorBanner,
+    reportBanner,
     toasts,
     liveText,
     notify,
@@ -358,6 +369,7 @@ function MainPageView({
   actions,
   onHostAdded,
   onNotify,
+  onReportBanner,
   onError,
   onRedetect,
   onBackToList,
@@ -381,6 +393,7 @@ function MainPageView({
   errorBanner: ReactNode;
   actions: HostDetailActions;
   onHostAdded: () => Promise<HostItem[]>;
+  onReportBanner: (banner: AppErrorBanner | null) => void;
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
   onRedetect: () => void;
@@ -437,8 +450,34 @@ function MainPageView({
     );
   }
 
-  if (view.kind === 'in' || view.kind === 'backups') {
-    return <PlaceholderView kind={view.kind} onBack={onBackToList} />;
+  if (view.kind === 'in') {
+    return (
+      <InboundView
+        apiClient={apiClient}
+        fallbackComputer={identity.computer}
+        copiedKey={copiedKey}
+        errorBanner={errorBanner}
+        onCopyText={(text, key) => void actions.copyText(text, key)}
+        onReportBanner={onReportBanner}
+        onNotify={onNotify}
+        onError={onError}
+      />
+    );
+  }
+
+  if (view.kind === 'backups') {
+    return (
+      <BackupView
+        apiClient={apiClient}
+        errorBanner={errorBanner}
+        onReportBanner={onReportBanner}
+        onAfterRestore={async () => {
+          await onHostAdded();
+        }}
+        onNotify={onNotify}
+        onError={onError}
+      />
+    );
   }
 
   return (
@@ -497,6 +536,7 @@ function WorkbenchLayout({
   apiClient,
   actions,
   onHostAdded,
+  onReportBanner,
   onThemeChange,
   onRedetect,
   onBackToList,
@@ -530,6 +570,7 @@ function WorkbenchLayout({
   apiClient: ApiClient;
   actions: HostDetailActions;
   onHostAdded: () => Promise<HostItem[]>;
+  onReportBanner: (banner: AppErrorBanner | null) => void;
   onThemeChange: (next: ThemeMode) => void;
   onRedetect: () => void;
   onBackToList: () => void;
@@ -590,6 +631,7 @@ function WorkbenchLayout({
               errorBanner={bannerNode}
               actions={actions}
               onHostAdded={onHostAdded}
+              onReportBanner={onReportBanner}
               onNotify={onNotify}
               onError={onError}
               onRedetect={onRedetect}
@@ -620,72 +662,39 @@ function WorkbenchLayout({
   );
 }
 
-export function App() {
-  const [view, setView] = useState<ViewState>({ kind: 'list' });
+function useHostInventory({
+  apiClient,
+  listVersionRef,
+  isDisconnected,
+  updateView,
+  setCopiedKey,
+  setErrorBanner,
+  notify,
+  handleError,
+}: {
+  apiClient: ApiClient;
+  listVersionRef: MutableRefObject<number>;
+  isDisconnected: () => boolean;
+  updateView: (next: ViewState) => void;
+  setCopiedKey: Dispatch<SetStateAction<string>>;
+  setErrorBanner: Dispatch<SetStateAction<AppErrorBanner | null>>;
+  notify: (message: string, options?: { error?: boolean }) => void;
+  handleError: (error: unknown) => void;
+}) {
   const [hosts, setHosts] = useState<HostItem[]>([]);
   const [results, setResults] = useState<Record<string, QuickCheckResult>>({});
-  const [reports, setReports] = useState<Record<string, EngineReport>>({});
-  const [fingerprints, setFingerprints] = useState<Record<string, HostFingerprints>>({});
   const [identity, setIdentity] = useState<LocalIdentity>({});
   const [publicKey, setPublicKey] = useState<LocalPublicKey | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
-  const [testingAliases, setTestingAliases] = useState<Record<string, boolean>>({});
-  const [theme, setTheme] = useState<ThemeMode>('');
-  const [copiedKey, setCopiedKey] = useState('');
-  const [modal, setModal] = useState<ActiveModal | null>(null);
 
-  const viewRef = useRef<ViewState>({ kind: 'list' });
   const hostsRef = useRef<HostItem[]>([]);
   const publicKeyRef = useRef<LocalPublicKey | null>(null);
-  const testingRef = useRef<Set<string>>(new Set());
-  const initGenRef = useRef(0);
-  const initializingRef = useRef(false);
-  const listVersionRef = useRef(0);
-  const modalIdRef = useRef(0);
-  const heartbeatRef = useRef<number | null>(null);
-  const apiClientRef = useRef<ApiClient | null>(null);
-
-  const updateView = useCallback((next: ViewState) => {
-    viewRef.current = next;
-    setView(next);
-  }, []);
 
   const updateHosts = useCallback((next: HostItem[]) => {
     hostsRef.current = next;
     setHosts(next);
   }, []);
-
-  const isDisconnected = useCallback(() => viewRef.current.kind === 'disconnected', []);
-  const feedback = useFeedbackState(isDisconnected);
-  const { setErrorBanner, notify, handleError, clearFeedbackForDisconnect } = feedback;
-
-  const stopLifecycle = useCallback(() => {
-    initGenRef.current += 1;
-    initializingRef.current = false;
-    if (heartbeatRef.current !== null) {
-      window.clearInterval(heartbeatRef.current);
-      heartbeatRef.current = null;
-    }
-    apiClientRef.current?.stopWatch();
-  }, []);
-
-  const enterDisconnected = useCallback(() => {
-    stopLifecycle();
-    listVersionRef.current += 1;
-    testingRef.current.clear();
-    setTestingAliases({});
-    setModal(null);
-    clearFeedbackForDisconnect();
-    updateView({ kind: 'disconnected' });
-  }, [clearFeedbackForDisconnect, stopLifecycle, updateView]);
-
-  if (apiClientRef.current === null) {
-    apiClientRef.current = createApiClient(extractHashToken(), enterDisconnected);
-  }
-  const apiClient = apiClientRef.current;
-
-  useThemeDocumentSync(theme);
 
   const loadHostsOnly = useCallback(async (): Promise<HostItem[]> => {
     const payload = await apiClient.getHosts();
@@ -731,7 +740,7 @@ export function App() {
         setChecking(false);
       }
     },
-    [apiClient, handleError, isDisconnected, notify, setErrorBanner],
+    [apiClient, handleError, isDisconnected, listVersionRef, notify, setErrorBanner],
   );
 
   const fetchListSnapshot = useCallback(
@@ -754,7 +763,16 @@ export function App() {
         setLoading(false);
       }
     },
-    [apiClient, isDisconnected, loadCachedPublicKey, loadHostsOnly, setErrorBanner, updateView],
+    [
+      apiClient,
+      isDisconnected,
+      listVersionRef,
+      loadCachedPublicKey,
+      loadHostsOnly,
+      setCopiedKey,
+      setErrorBanner,
+      updateView,
+    ],
   );
 
   const openList = useCallback(
@@ -768,8 +786,110 @@ export function App() {
         if (requestVersion === listVersionRef.current) handleError(error);
       }
     },
-    [fetchListSnapshot, handleError, runQuickCheck],
+    [fetchListSnapshot, handleError, listVersionRef, runQuickCheck],
   );
+
+  return {
+    hosts,
+    results,
+    setResults,
+    identity,
+    setIdentity,
+    publicKey,
+    setPublicKey,
+    loading,
+    checking,
+    hostsRef,
+    publicKeyRef,
+    updateHosts,
+    loadHostsOnly,
+    runQuickCheck,
+    fetchListSnapshot,
+    openList,
+  };
+}
+
+export function App() {
+  const [view, setView] = useState<ViewState>({ kind: 'list' });
+  const [reports, setReports] = useState<Record<string, EngineReport>>({});
+  const [fingerprints, setFingerprints] = useState<Record<string, HostFingerprints>>({});
+  const [testingAliases, setTestingAliases] = useState<Record<string, boolean>>({});
+  const [theme, setTheme] = useState<ThemeMode>('');
+  const [copiedKey, setCopiedKey] = useState('');
+  const [modal, setModal] = useState<ActiveModal | null>(null);
+
+  const viewRef = useRef<ViewState>({ kind: 'list' });
+  const testingRef = useRef<Set<string>>(new Set());
+  const initGenRef = useRef(0);
+  const initializingRef = useRef(false);
+  const listVersionRef = useRef(0);
+  const modalIdRef = useRef(0);
+  const heartbeatRef = useRef<number | null>(null);
+  const apiClientRef = useRef<ApiClient | null>(null);
+
+  const updateView = useCallback((next: ViewState) => {
+    viewRef.current = next;
+    setView(next);
+  }, []);
+
+  const isDisconnected = useCallback(() => viewRef.current.kind === 'disconnected', []);
+  const feedback = useFeedbackState(isDisconnected);
+  const { setErrorBanner, notify, handleError, clearFeedbackForDisconnect } = feedback;
+
+  const stopLifecycle = useCallback(() => {
+    initGenRef.current += 1;
+    initializingRef.current = false;
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
+    apiClientRef.current?.stopWatch();
+  }, []);
+
+  const enterDisconnected = useCallback(() => {
+    stopLifecycle();
+    listVersionRef.current += 1;
+    testingRef.current.clear();
+    setTestingAliases({});
+    setModal(null);
+    clearFeedbackForDisconnect();
+    updateView({ kind: 'disconnected' });
+  }, [clearFeedbackForDisconnect, stopLifecycle, updateView]);
+
+  if (apiClientRef.current === null) {
+    apiClientRef.current = createApiClient(extractHashToken(), enterDisconnected);
+  }
+  const apiClient = apiClientRef.current;
+
+  useThemeDocumentSync(theme);
+
+  const {
+    hosts,
+    results,
+    setResults,
+    identity,
+    setIdentity,
+    publicKey,
+    setPublicKey,
+    loading,
+    checking,
+    hostsRef,
+    publicKeyRef,
+    updateHosts,
+    loadHostsOnly,
+    runQuickCheck,
+    fetchListSnapshot,
+    openList,
+  } = useHostInventory({
+    apiClient,
+    listVersionRef,
+    isDisconnected,
+    updateView,
+    setCopiedKey,
+    setErrorBanner,
+    notify,
+    handleError,
+  });
 
   const initialize = useCallback(async () => {
     if (initializingRef.current) return;
@@ -779,6 +899,7 @@ export function App() {
     }
     const gen = ++initGenRef.current;
     initializingRef.current = true;
+    let activeListVersion: number | null = null;
     try {
       await apiClient.session('open');
       if (initGenRef.current !== gen) return;
@@ -791,16 +912,21 @@ export function App() {
       }, 2500);
 
       const requestVersion = ++listVersionRef.current;
+      activeListVersion = requestVersion;
       const hostsList = await fetchListSnapshot(requestVersion, true);
       if (initGenRef.current !== gen || !hostsList) return;
       await runQuickCheck(requestVersion, hostsList, false);
-      if (initGenRef.current !== gen) return;
     } catch (error) {
       if (isDisconnected() || (error instanceof ApiError && error.disconnected)) {
         stopLifecycle();
         return;
       }
-      if (initGenRef.current === gen) handleError(error);
+      if (
+        initGenRef.current === gen &&
+        (activeListVersion === null || activeListVersion === listVersionRef.current)
+      ) {
+        handleError(error);
+      }
     } finally {
       if (initGenRef.current === gen) initializingRef.current = false;
     }
@@ -836,7 +962,6 @@ export function App() {
       stopLifecycle();
     };
   }, [apiClient, initialize, stopLifecycle]);
-
   const actions = useHostDetailActions({
     apiClient,
     hostsRef,
@@ -885,22 +1010,29 @@ export function App() {
       apiClient={apiClient}
       actions={actions}
       onHostAdded={loadHostsOnly}
+      onReportBanner={feedback.reportBanner}
       onThemeChange={setTheme}
       onRedetect={() => void initialize()}
       onBackToList={navigateBackToList}
       onCheckAll={() => void openList(true)}
       onNavigateSection={section => {
+        listVersionRef.current += 1;
         setErrorBanner(null);
+        setCopiedKey('');
+        setModal(null);
         updateView({ kind: section });
         window.scrollTo({ top: 0 });
       }}
       onOpenPair={() => {
+        listVersionRef.current += 1;
         setErrorBanner(null);
+        setCopiedKey('');
         updateView({ kind: 'pair' });
         window.scrollTo({ top: 0 });
       }}
       onOpenDetail={alias => {
         if (!hostsRef.current.some(item => item.alias === alias)) return;
+        listVersionRef.current += 1;
         setErrorBanner(null);
         setCopiedKey('');
         updateView({ kind: 'detail', alias });
