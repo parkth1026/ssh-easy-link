@@ -54,6 +54,28 @@ func isV4(ip string) bool {
 	return true
 }
 
+func normalizeFirewallPeers(items []string, allowEmpty bool) ([]string, bool) {
+	seen := map[string]bool{}
+	cleaned := make([]string, 0, len(items))
+	for _, item := range items {
+		ip := strings.TrimSpace(item)
+		if ip == "" {
+			if allowEmpty {
+				continue
+			}
+			return nil, false
+		}
+		if !isV4(ip) {
+			return nil, false
+		}
+		if !seen[ip] {
+			seen[ip] = true
+			cleaned = append(cleaned, ip)
+		}
+	}
+	return cleaned, true
+}
+
 // Winsock error numbers (Go does not map them to the POSIX names on Windows).
 var tcpReasons = map[syscall.Errno]string{
 	10061: "连接被拒绝（端口没开）。",

@@ -1,11 +1,14 @@
 import type {
   ActionAck,
   ApiErrorEnvelope,
+  AuthorizedKeyItem,
+  BackupItem,
   BootstrapInfo,
   EngineReport,
   HostFingerprints,
   HostItem,
   LocalIdentity,
+  LocalInboundStatus,
   LocalPublicKey,
   ManagementAction,
   PairLinkPayload,
@@ -77,6 +80,26 @@ export interface ApiClient {
     body: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<EngineReport>;
+  getLocal(signal?: AbortSignal): Promise<LocalInboundStatus>;
+  checkLocal(signal?: AbortSignal): Promise<EngineReport>;
+  openSystemSettings(): Promise<ActionAck>;
+  setLocalService(enabled: boolean, apply: boolean, signal?: AbortSignal): Promise<EngineReport>;
+  setLocalAutostart(enabled: boolean, apply: boolean, signal?: AbortSignal): Promise<EngineReport>;
+  setLocalPasswordLogin(
+    enabled: boolean,
+    apply: boolean,
+    signal?: AbortSignal,
+  ): Promise<EngineReport>;
+  setLocalPeers(peers: string[], apply: boolean, signal?: AbortSignal): Promise<EngineReport>;
+  setLocalPort(port: number, apply: boolean, signal?: AbortSignal): Promise<EngineReport>;
+  addLocalKey(publicKey: string, apply: boolean, signal?: AbortSignal): Promise<EngineReport>;
+  removeLocalKey(
+    fingerprint: AuthorizedKeyItem['fingerprint'],
+    apply: boolean,
+    signal?: AbortSignal,
+  ): Promise<EngineReport>;
+  getBackups(signal?: AbortSignal): Promise<{ backups: BackupItem[] }>;
+  restoreBackup(id: string, apply: boolean, signal?: AbortSignal): Promise<EngineReport>;
 }
 
 export function createApiClient(
@@ -94,7 +117,7 @@ export function createApiClient(
       method = 'GET',
       body,
       signal,
-    }: { method?: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal } = {},
+    }: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
     let response: Response;
     try {
@@ -250,5 +273,29 @@ export function createApiClient(
     pairCancel: () => post<{ cancelled: boolean }>('/api/pair/cancel', {}),
     changeHost: (alias, action, body, signal) =>
       post<EngineReport>(hostActionPath(alias, action), body, signal),
+    getLocal: signal => request<LocalInboundStatus>('/api/local', { signal }),
+    checkLocal: signal => post<EngineReport>('/api/local/check', {}, signal),
+    openSystemSettings: () => post<ActionAck>('/api/local/system-settings', {}),
+    setLocalService: (enabled, apply, signal) =>
+      post<EngineReport>('/api/local/service', { enabled, apply }, signal),
+    setLocalAutostart: (enabled, apply, signal) =>
+      post<EngineReport>('/api/local/autostart', { enabled, apply }, signal),
+    setLocalPasswordLogin: (enabled, apply, signal) =>
+      post<EngineReport>('/api/local/password-login', { enabled, apply }, signal),
+    setLocalPeers: (peers, apply, signal) =>
+      post<EngineReport>('/api/local/peers', { peers, apply }, signal),
+    setLocalPort: (port, apply, signal) =>
+      post<EngineReport>('/api/local/port', { port, apply }, signal),
+    addLocalKey: (publicKey, apply, signal) =>
+      post<EngineReport>('/api/local/keys', { publicKey, apply }, signal),
+    removeLocalKey: (fingerprint, apply, signal) =>
+      request<EngineReport>(`/api/local/keys/${encodeURIComponent(fingerprint)}`, {
+        method: 'DELETE',
+        body: { apply },
+        signal,
+      }),
+    getBackups: signal => request<{ backups: BackupItem[] }>('/api/backups', { signal }),
+    restoreBackup: (id, apply, signal) =>
+      post<EngineReport>(`/api/backups/${encodeURIComponent(id)}/restore`, { apply }, signal),
   };
 }

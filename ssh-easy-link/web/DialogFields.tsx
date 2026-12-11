@@ -1,5 +1,13 @@
-import { useLayoutEffect, type FormEvent, type RefObject } from 'react';
-import { Icon } from './icons';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type FormEvent,
+  type MutableRefObject,
+  type RefObject,
+} from 'react';
+import { ApiError } from './api';
+import { Icon, type IconName } from './icons';
 import { groupedFingerprint } from './pairHelpers';
 import type { HostFingerprints, HostItem, ManagementAction, ReportRow } from './types';
 
@@ -16,19 +24,132 @@ export interface DialogDraft {
   repairPassword: string;
 }
 
-function FieldInput({
+export function reportFailureMessage(
+  report?: { Rows?: ReportRow[] } | null,
+  fallback = '操作没有完成，请重新核对。',
+): string {
+  const failed = report?.Rows?.find(row => row.State === 'FAIL');
+  return failed?.Detail || fallback;
+}
+
+export function extractApiErrorMessage(
+  error: unknown,
+  fallback = '操作失败，请重试。',
+): string | null {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return null;
+  }
+  if (error instanceof ApiError) {
+    if (error.disconnected) {
+      return null;
+    }
+    const body = error.body;
+    return (
+      body?.error?.message ||
+      (body?.Rows ? reportFailureMessage(body, '') : '') ||
+      error.message ||
+      fallback
+    );
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+export function useModalDialogLifecycle<TFocus extends HTMLElement = HTMLElement>({
+  focusTarget,
+  initialFocusRef,
+  abortRequests,
+  onClose,
+}: {
+  focusTarget: 'cancel' | 'input';
+  initialFocusRef?: RefObject<TFocus | null>;
+  abortRequests: () => void;
+  onClose: () => void;
+}): {
+  dialogRef: RefObject<HTMLDialogElement | null>;
+  cancelBtnRef: RefObject<HTMLButtonElement | null>;
+  closedRef: MutableRefObject<boolean>;
+  generationRef: MutableRefObject<number>;
+  didInitRef: MutableRefObject<boolean>;
+  closeModal: () => void;
+  handleDialogClose: () => void;
+} {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const closedRef = useRef(false);
+  const cleanupClosingRef = useRef(false);
+  const generationRef = useRef(0);
+  const didInitRef = useRef(false);
+
+  const closeModal = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    generationRef.current += 1;
+    abortRequests();
+    if (dialogRef.current?.open) {
+      dialogRef.current.close();
+    }
+    onClose();
+  }, [abortRequests, onClose]);
+
+  const handleDialogClose = useCallback(() => {
+    if (cleanupClosingRef.current) {
+      cleanupClosingRef.current = false;
+      return;
+    }
+    if (closedRef.current || dialogRef.current?.open) return;
+    closedRef.current = true;
+    generationRef.current += 1;
+    abortRequests();
+    onClose();
+  }, [abortRequests, onClose]);
+
+  useLayoutEffect(() => {
+    closedRef.current = false;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    const target = focusTarget === 'input' ? initialFocusRef?.current : cancelBtnRef.current;
+    target?.focus({ preventScroll: true });
+    return () => {
+      closedRef.current = true;
+      didInitRef.current = false;
+      generationRef.current += 1;
+      abortRequests();
+      if (dialog.open) {
+        cleanupClosingRef.current = true;
+        dialog.close();
+      }
+    };
+  }, [abortRequests, focusTarget, initialFocusRef]);
+
+  return {
+    dialogRef,
+    cancelBtnRef,
+    closedRef,
+    generationRef,
+    didInitRef,
+    closeModal,
+    handleDialogClose,
+  };
+}
+
+export function FieldInput({
   inputRef,
   fieldKey,
   label,
   value,
+  placeholder,
   error,
   disabled,
   onChange,
 }: {
   inputRef?: RefObject<HTMLInputElement | null>;
-  fieldKey: FieldKey;
+  fieldKey: string;
   label: string;
   value: string;
+  placeholder?: string;
   error?: string;
   disabled: boolean;
   onChange: (next: string) => void;
@@ -41,6 +162,7 @@ function FieldInput({
         ref={inputRef}
         type="text"
         value={value}
+        placeholder={placeholder}
         aria-label={label}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={error ? errorId : undefined}
@@ -345,11 +467,23 @@ function DialogLowerFields({
   }
 }
 
-export function PlanList({ planning, rows }: { planning: boolean; rows: ReportRow[] }) {
+export function PlanList({
+  planning,
+  rows,
+  loadingText = '正在核对改动计划……',
+  detailClassName,
+  resolveIcon,
+}: {
+  planning: boolean;
+  rows: ReportRow[];
+  loadingText?: string;
+  detailClassName?: string;
+  resolveIcon?: (detail: string) => IconName;
+}) {
   const seen = new Map<string, number>();
   return (
     <ul className="plan" aria-label="变更计划">
-      {planning && <li>正在核对改动计划……</li>}
+      {planning && <li>{loadingText}</li>}
       {!planning &&
         rows.map(row => {
           const baseKey = `${row.Stage}:${row.Detail}`;
@@ -357,12 +491,38 @@ export function PlanList({ planning, rows }: { planning: boolean; rows: ReportRo
           seen.set(baseKey, count);
           return (
             <li key={`${baseKey}#${count}`}>
-              <Icon name="file" />
-              <span style={{ overflowWrap: 'anywhere' }}>{row.Detail}</span>
+              <Icon name={resolveIcon ? resolveIcon(row.Detail) : 'file'} />
+              <span className={detailClassName} style={{ overflowWrap: 'anywhere' }}>
+                {row.Detail}
+              </span>
             </li>
           );
         })}
     </ul>
+  );
+}
+
+export function DialogStatusNotices({
+  needsAdmin,
+  generalError,
+}: {
+  needsAdmin: boolean;
+  generalError: string;
+}) {
+  return (
+    <>
+      {needsAdmin && (
+        <p className="admin">
+          <Icon name="shield" />
+          需要管理员权限。
+        </p>
+      )}
+      {generalError && (
+        <p className="dlg-alert" role="alert">
+          {generalError}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -467,17 +627,7 @@ export function DialogModalShell({
             onTrustChange={onTrustChange}
             onRevokeChange={onRevokeChange}
           />
-          {needsAdmin && (
-            <p className="admin">
-              <Icon name="shield" />
-              需要管理员权限。
-            </p>
-          )}
-          {generalError && (
-            <p className="dlg-alert" role="alert">
-              {generalError}
-            </p>
-          )}
+          <DialogStatusNotices needsAdmin={needsAdmin} generalError={generalError} />
         </div>
         <footer>
           <button

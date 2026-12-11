@@ -136,6 +136,62 @@ export interface ActiveModal {
   host: HostItem;
 }
 
+export type LocalPlatform = 'windows' | 'macos' | 'linux';
+
+export interface LocalIpItem {
+  addr: string;
+  label: string;
+  preferred: boolean;
+}
+
+export interface LocalServiceState {
+  installed: boolean;
+  running: boolean;
+  autostart?: boolean;
+  port: number;
+  managedBy?: 'system-settings';
+}
+
+export interface AuthorizedKeyItem {
+  comment: string;
+  source: 'pair' | 'manual';
+  added: string;
+  fingerprint: string;
+  file: string;
+}
+
+export interface LocalInboundStatus {
+  platform: LocalPlatform;
+  computer: string;
+  user: string;
+  ips: LocalIpItem[];
+  service: LocalServiceState;
+  passwordLogin: boolean;
+  peers: string[];
+  keys: AuthorizedKeyItem[];
+}
+
+export interface BackupItem {
+  id: string;
+  time: string;
+  what: string | null;
+  format: 1 | 2;
+  files: string[];
+  restorable: boolean;
+}
+
+export type InboundDialogState =
+  | { kind: 'service'; enabled: boolean }
+  | { kind: 'autostart'; enabled: boolean }
+  | { kind: 'password-login'; enabled: boolean }
+  | { kind: 'zero-keys' }
+  | { kind: 'peers' }
+  | { kind: 'port' }
+  | { kind: 'add-key' }
+  | { kind: 'remove-key'; keyItem: AuthorizedKeyItem };
+
+export type BackupDialogState = BackupItem | null;
+
 export type ViewState =
   | { kind: 'list' }
   | { kind: 'detail'; alias: string }

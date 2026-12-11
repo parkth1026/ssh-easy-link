@@ -177,6 +177,8 @@ func printText(r *Report, payload any, out func(string), color bool) {
 		printHosts(p, out)
 	case BackupsPayload:
 		printBackups(p.Backups, out)
+	case LocalStatusPayload:
+		printLocalStatus(p, out)
 	}
 	if r.Backup != "" {
 		out("备份：" + r.Backup)

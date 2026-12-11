@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -153,4 +154,142 @@ func ruleName(peer string, port int) string {
 		peer = "Any"
 	}
 	return fmt.Sprintf("WindowsSshLink-%s-%d", strings.ReplaceAll(peer, ".", "-"), port)
+}
+
+func stripSshdInlineComment(line string) string {
+	if idx := strings.IndexByte(line, '#'); idx >= 0 {
+		return strings.TrimSpace(line[:idx])
+	}
+	return strings.TrimSpace(line)
+}
+
+func parseSshdPort(text string, fallback int) int {
+	if fallback < 1 || fallback > 65535 {
+		fallback = 22
+	}
+	for _, raw := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if matchLine.MatchString(line) {
+			break
+		}
+		fields := strings.Fields(stripSshdInlineComment(line))
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "Port") {
+			if p, err := strconv.Atoi(fields[1]); err == nil && p >= 1 && p <= 65535 {
+				return p
+			}
+		}
+	}
+	return fallback
+}
+
+func parseSshdPasswordLogin(text string) bool {
+	password := ""
+	methods := ""
+	for _, raw := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if matchLine.MatchString(line) {
+			break
+		}
+		fields := strings.Fields(stripSshdInlineComment(line))
+		if len(fields) < 2 {
+			continue
+		}
+		if password == "" && strings.EqualFold(fields[0], "PasswordAuthentication") {
+			password = strings.ToLower(fields[1])
+		} else if methods == "" && strings.EqualFold(fields[0], "AuthenticationMethods") {
+			methods = strings.ToLower(strings.Join(fields[1:], " "))
+		}
+	}
+	if password == "" {
+		password = "yes"
+	}
+	if methods == "" {
+		methods = "any"
+	}
+	return password == "yes" && (methods == "any" || supportsPassword(methods))
+}
+
+func setSshdPasswordLogin(existing string, enabled bool) string {
+	val := "no"
+	if enabled {
+		val = "yes"
+	}
+	directive := "PasswordAuthentication " + val
+	eol := eolOf(existing)
+	clean := dropTempPassword(existing)
+	rawLines := strings.Split(strings.ReplaceAll(clean, "\r\n", "\n"), "\n")
+	inMatch := false
+	replaced := false
+	matchIdx := -1
+	for i, line := range rawLines {
+		trimmed := strings.TrimSpace(line)
+		if !inMatch && matchLine.MatchString(line) {
+			inMatch = true
+			matchIdx = i
+		}
+		if inMatch || trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		fields := strings.Fields(stripSshdInlineComment(trimmed))
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "PasswordAuthentication") {
+			if !replaced {
+				rawLines[i] = directive
+				replaced = true
+			} else {
+				rawLines[i] = "# ssh-link previous: " + line
+			}
+		} else if enabled && len(fields) >= 2 && strings.EqualFold(fields[0], "AuthenticationMethods") {
+			rest := strings.ToLower(strings.Join(fields[1:], " "))
+			if rest != "any" && !supportsPassword(rest) {
+				rawLines[i] = "# ssh-link previous: " + line
+			}
+		}
+	}
+	if !replaced {
+		switch {
+		case matchIdx >= 0:
+			rawLines = slices.Insert(rawLines, matchIdx, directive)
+		case len(rawLines) > 0 && rawLines[len(rawLines)-1] == "":
+			rawLines = slices.Insert(rawLines, len(rawLines)-1, directive)
+		default:
+			rawLines = append(rawLines, directive, "")
+		}
+	}
+	return strings.Join(rawLines, eol)
+}
+
+func setSshdPort(existing string, port int) string {
+	directive := fmt.Sprintf("Port %d", port)
+	eol := eolOf(existing)
+	rawLines := strings.Split(strings.ReplaceAll(existing, "\r\n", "\n"), "\n")
+	inMatch := false
+	replaced := false
+	for i, line := range rawLines {
+		trimmed := strings.TrimSpace(line)
+		if !inMatch && matchLine.MatchString(line) {
+			inMatch = true
+		}
+		if inMatch || trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		fields := strings.Fields(stripSshdInlineComment(trimmed))
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "Port") {
+			if !replaced {
+				rawLines[i] = directive
+				replaced = true
+			} else {
+				rawLines[i] = "# ssh-link previous: " + line
+			}
+		}
+	}
+	if !replaced {
+		rawLines = slices.Insert(rawLines, 0, directive)
+	}
+	return strings.Join(rawLines, eol)
 }

@@ -19,7 +19,7 @@ func fileAttributes(string) (uint32, bool)         { return 0, false }
 func replaceFile(string, string) error             { return errUnsupported }
 func canonicalSid(text string) string              { return text }
 func currentUserSid() (string, error)              { return "", errUnsupported }
-func isElevated() bool                             { return false }
+func realTokenIsElevated() bool                     { return false }
 func getSddl(string) (string, error)               { return "", errUnsupported }
 func validSddl(string) bool                        { return false }
 func setSddl(string, string, bool, bool) error     { return errUnsupported }
@@ -35,6 +35,7 @@ func localUser(string) (*localUserInfo, error)     { return nil, errUnsupported 
 func birthTime(os.FileInfo) (time.Time, bool)      { return time.Time{}, false }
 func hideWindow(*exec.Cmd)                         {}
 func saveConsoleModes() func()                     { return func() {} }
+func firewallRulePeers(string, int) ([]string, bool) { return nil, false }
 
 type plainProcess struct{ cmd *exec.Cmd }
 

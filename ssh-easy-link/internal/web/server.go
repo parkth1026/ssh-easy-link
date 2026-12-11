@@ -513,7 +513,7 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := map[string]any{}
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost || r.Method == http.MethodDelete {
 		rc := http.NewResponseController(w)
 		_ = rc.SetReadDeadline(time.Now().Add(10 * time.Second))
 		parsed, ok := readJSONObject(r.Body)
@@ -816,6 +816,10 @@ func matchAdapterRoute(method, escapedPath string, query url.Values, body map[st
 			return &AdapterCall{Op: OpGetIdentity, Method: method, Path: escapedPath, Body: body}, nil
 		case "/api/me/key":
 			return &AdapterCall{Op: OpGetPublicKey, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local":
+			return &AdapterCall{Op: OpGetLocal, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/backups":
+			return &AdapterCall{Op: OpGetBackups, Method: method, Path: escapedPath, Body: body}, nil
 		}
 	}
 	if method == http.MethodPost {
@@ -826,7 +830,55 @@ func matchAdapterRoute(method, escapedPath string, query url.Values, body map[st
 			return &AdapterCall{Op: OpOpenFolder, Method: method, Path: escapedPath, Body: body}, nil
 		case "/api/clipboard":
 			return matchClipboardRoute(method, escapedPath, body)
+		case "/api/local/check":
+			return &AdapterCall{Op: OpLocalCheck, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/system-settings":
+			return &AdapterCall{Op: OpOpenSystemSettings, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/service":
+			return &AdapterCall{Op: OpLocalService, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/autostart":
+			return &AdapterCall{Op: OpLocalAutostart, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/password-login":
+			return &AdapterCall{Op: OpLocalPasswordLogin, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/peers":
+			return &AdapterCall{Op: OpLocalPeers, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/port":
+			return &AdapterCall{Op: OpLocalPort, Method: method, Path: escapedPath, Body: body}, nil
+		case "/api/local/keys":
+			return &AdapterCall{Op: OpLocalAddKey, Method: method, Path: escapedPath, Body: body}, nil
 		}
+		if strings.HasPrefix(escapedPath, "/api/backups/") && strings.HasSuffix(escapedPath, "/restore") {
+			id, found, ok := unescapeSingleSegment(strings.TrimSuffix(strings.TrimPrefix(escapedPath, "/api/backups/"), "/restore"))
+			if !found {
+				return notFound()
+			}
+			if !ok || id == "." || id == ".." || strings.ContainsAny(id, "/\\\x00\r\n") {
+				return badRouteInput()
+			}
+			return &AdapterCall{
+				Op:       OpRestoreBackup,
+				Method:   method,
+				Path:     escapedPath,
+				Body:     body,
+				BackupID: id,
+			}, nil
+		}
+	}
+	if method == http.MethodDelete && strings.HasPrefix(escapedPath, "/api/local/keys/") {
+		fp, found, ok := unescapeSingleSegment(strings.TrimPrefix(escapedPath, "/api/local/keys/"))
+		if !found {
+			return notFound()
+		}
+		if !ok || !engine.ValidRevokeFingerprint(fp) {
+			return badRouteInput()
+		}
+		return &AdapterCall{
+			Op:          OpLocalRemoveKey,
+			Method:      method,
+			Path:        escapedPath,
+			Body:        body,
+			Fingerprint: fp,
+		}, nil
 	}
 
 	if !strings.HasPrefix(escapedPath, "/api/hosts/") {
@@ -838,8 +890,8 @@ func matchAdapterRoute(method, escapedPath string, query url.Values, body map[st
 		return notFound()
 	}
 	rawAlias, action := rest[:slash], rest[slash+1:]
-	alias, err := url.PathUnescape(rawAlias)
-	if err != nil || !validRouteAlias(alias) {
+	alias, _, aliasOK := unescapeSingleSegment(rawAlias)
+	if !aliasOK || !validRouteAlias(alias) {
 		return badRouteInput()
 	}
 
@@ -866,6 +918,17 @@ func matchAdapterRoute(method, escapedPath string, query url.Values, body map[st
 		}, nil
 	}
 	return notFound()
+}
+
+func unescapeSingleSegment(raw string) (string, bool, bool) {
+	if raw == "" || strings.Contains(raw, "/") {
+		return "", false, false
+	}
+	decoded, err := url.PathUnescape(raw)
+	if err != nil || decoded == "" || !utf8.ValidString(decoded) {
+		return "", true, false
+	}
+	return decoded, true, true
 }
 
 func validRouteAlias(alias string) bool {

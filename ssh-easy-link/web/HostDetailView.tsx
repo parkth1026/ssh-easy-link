@@ -128,7 +128,7 @@ function DetailStatusBanner({
   return null;
 }
 
-function ChecksList({ checks }: { checks: CheckItemRow[] }) {
+export function ChecksList({ checks }: { checks: CheckItemRow[] }) {
   return (
     <ul className="checks">
       {checks.map(item => (

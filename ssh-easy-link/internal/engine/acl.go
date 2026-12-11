@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -119,6 +121,18 @@ const (
 	sidSystem = "S-1-5-18"
 )
 
+func isElevated() bool {
+	if localSandboxDir() != "" {
+		switch os.Getenv("SSH_EASY_LINK_FAKE_ADMIN") {
+		case "1":
+			return true
+		case "0":
+			return false
+		}
+	}
+	return realTokenIsElevated()
+}
+
 func requireAdmin() error {
 	if !isElevated() {
 		return usage(NeedAdminMessage).withCode("NEEDS_ADMIN")
@@ -145,13 +159,13 @@ func restoreACL(file, recorded string) error {
 	return setSddl(file, recorded, wanted.owner != "" && wanted.owner != current.owner, wanted.group != "" && wanted.group != current.group)
 }
 
-func aclIssues(file string, allowed, required []string) ([]string, error) {
+func checkACL(file string, allowed, required []string, checkOwner bool) ([]string, error) {
 	acl, err := describeACL(file)
 	if err != nil {
 		return nil, err
 	}
 	var found []string
-	if !slices.Contains(allowed, acl.owner) {
+	if checkOwner && !slices.Contains(allowed, acl.owner) {
 		found = append(found, "所有者不符合预期")
 	}
 	for _, a := range acl.aces {
@@ -165,6 +179,14 @@ func aclIssues(file string, allowed, required []string) ([]string, error) {
 		}
 	}
 	return found, nil
+}
+
+func aclIssues(file string, allowed, required []string) ([]string, error) {
+	return checkACL(file, allowed, required, true)
+}
+
+func daclIssues(file string, allowed, required []string) ([]string, error) {
+	return checkACL(file, allowed, required, false)
 }
 
 // setACL gives the file an owner and a protected DACL granting full control to exactly fullAccess, then verifies it.
@@ -213,4 +235,52 @@ func ownerOnly(file string) error {
 		return err
 	}
 	return setACL(file, trio[0], trio, false)
+}
+
+func grantOwnerTrioDACL(file string) error {
+	if err := noLinks(file); err != nil {
+		return err
+	}
+	trio, err := ownerTrio()
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("D:P")
+	for _, sid := range trio {
+		b.WriteString("(A;;FA;;;" + sid + ")")
+	}
+	return setSddl(file, b.String(), false, false)
+}
+
+func lockAuthorizedKeysACL(file string) error {
+	if err := noLinks(file); err != nil {
+		return err
+	}
+	if !supported {
+		return nil
+	}
+	allowed := []string{sidAdmins, sidSystem}
+	if !strings.EqualFold(filepath.Base(file), "administrators_authorized_keys") {
+		trio, err := ownerTrio()
+		if err != nil {
+			return err
+		}
+		return setACL(file, trio[0], trio, false)
+	}
+	if realTokenIsElevated() || localSandboxDir() == "" {
+		return setACL(file, sidAdmins, allowed, false)
+	}
+	sddl := "D:P(A;;FA;;;" + sidAdmins + ")(A;;FA;;;" + sidSystem + ")"
+	if err := setSddl(file, sddl, false, false); err != nil {
+		return err
+	}
+	problems, err := daclIssues(file, allowed, allowed)
+	if err != nil {
+		return err
+	}
+	if len(problems) > 0 {
+		return fail("ACL 复核失败：%s", strings.Join(problems, "；"))
+	}
+	return nil
 }

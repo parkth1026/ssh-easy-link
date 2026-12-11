@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,22 +47,47 @@ func noLinks(file string) error {
 }
 
 // readText reads text the way File.ReadAllText does: BOM-aware, UTF-8 by default.
-func readText(file string) (string, error) {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return "", err
-	}
+func decodeTextBytes(b []byte) string {
 	switch {
 	case len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF:
-		return string(b[3:]), nil
+		return string(b[3:])
 	case len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE:
 		units := make([]uint16, (len(b)-2)/2)
 		for i := range units {
 			units[i] = uint16(b[2+2*i]) | uint16(b[3+2*i])<<8
 		}
-		return string(utf16.Decode(units)), nil
+		return string(utf16.Decode(units))
+	default:
+		return string(b)
 	}
-	return string(b), nil
+}
+
+func readBoundedRegularFile(file string, maxBytes int64) ([]byte, error) {
+	if err := noLinks(file); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBytes {
+		return nil, errors.New("invalid regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || int64(len(raw)) > maxBytes {
+		return nil, errors.New("file exceeds size limit")
+	}
+	return raw, nil
+}
+
+func readText(file string) (string, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	return decodeTextBytes(b), nil
 }
 
 func readTextOr(file, fallback string) (string, error) {

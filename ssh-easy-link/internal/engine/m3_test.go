@@ -17,6 +17,9 @@ func TestMain(m *testing.M) {
 	if askpassURL := os.Getenv(AskpassURLEnv); askpassURL != "" {
 		os.Exit(RunAskpassHelper(askpassURL, os.Getenv(AskpassTokenEnv), os.Args[1:], os.Stdout))
 	}
+	if os.Getenv(ElevatedChildEnv) == "1" {
+		os.Exit(RunCommand(os.Args[1:], os.Stdout))
+	}
 	os.Exit(m.Run())
 }
 

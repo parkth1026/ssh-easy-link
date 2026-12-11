@@ -85,16 +85,47 @@ func (s *snapshot) track(file string) error {
 		return nil
 	}
 	entry := manifestFile{Path: file, Copy: fmt.Sprintf("%d.bin", len(s.manifest.Files))}
-	content, err := os.ReadFile(file)
+	var content []byte
+	var preSddl string
+	var err error
+	if localSandboxDir() != "" && !realTokenIsElevated() && supported {
+		sandboxKeyMu.Lock()
+		content, err = os.ReadFile(file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			origSddl, sErr := getSddl(file)
+			if sErr != nil {
+				sandboxKeyMu.Unlock()
+				return err
+			}
+			if uErr := grantOwnerTrioDACL(file); uErr != nil {
+				sandboxKeyMu.Unlock()
+				return err
+			}
+			content, err = os.ReadFile(file)
+			relockErr := setSddl(file, origSddl, false, false)
+			if err == nil {
+				if relockErr != nil {
+					sandboxKeyMu.Unlock()
+					return relockErr
+				}
+				preSddl = origSddl
+			}
+		} else if err == nil {
+			preSddl, err = getSddl(file)
+		}
+		sandboxKeyMu.Unlock()
+	} else {
+		content, err = os.ReadFile(file)
+		if err == nil {
+			preSddl, err = getSddl(file)
+		}
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if err == nil {
 		entry.Existed = true
-		sddl, err := getSddl(file)
-		if err != nil {
-			return err
-		}
+		sddl := preSddl
 		if err := os.WriteFile(filepath.Join(s.directory, entry.Copy), content, 0o600); err != nil {
 			return err
 		}
@@ -162,8 +193,28 @@ func restoreFiles(m *manifest, dir string) error {
 	if err := validateManifest(m, dir); err != nil {
 		return err
 	}
+	useSandboxLock := localSandboxDir() != "" && !realTokenIsElevated() && supported
+	if useSandboxLock {
+		sandboxKeyMu.Lock()
+		defer sandboxKeyMu.Unlock()
+	}
 	for _, f := range m.Files {
 		if !f.Existed {
+			if useSandboxLock && exists(f.Path) {
+				origSddl, sErr := getSddl(f.Path)
+				if sErr == nil {
+					if uErr := grantOwnerTrioDACL(f.Path); uErr != nil {
+						return uErr
+					}
+				}
+				if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					if sErr == nil {
+						_ = setSddl(f.Path, origSddl, false, false)
+					}
+					return err
+				}
+				continue
+			}
 			if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
@@ -176,10 +227,28 @@ func restoreFiles(m *manifest, dir string) error {
 		if err != nil {
 			return err
 		}
+		var origSddl string
+		unlocked := false
+		if useSandboxLock && exists(f.Path) {
+			origSddl, err = getSddl(f.Path)
+			if err != nil {
+				return err
+			}
+			if err := grantOwnerTrioDACL(f.Path); err != nil {
+				return err
+			}
+			unlocked = true
+		}
 		if err := os.WriteFile(f.Path, content, 0o644); err != nil {
+			if unlocked {
+				_ = setSddl(f.Path, origSddl, false, false)
+			}
 			return err
 		}
 		if err := restoreACL(f.Path, *f.Sddl); err != nil {
+			if unlocked {
+				_ = setSddl(f.Path, origSddl, false, false)
+			}
 			return err
 		}
 	}
@@ -240,9 +309,19 @@ func listBackups(p Paths) []BackupItem {
 	}
 	home := strings.ToLower(p.Home)
 	show := func(file string) string {
+		if file == "" {
+			return ""
+		}
 		if strings.HasPrefix(strings.ToLower(file), home+string(filepath.Separator)) {
 			rel, _ := filepath.Rel(p.Home, file)
 			return "~/" + strings.ReplaceAll(rel, `\`, "/")
+		}
+		base := filepath.Base(file)
+		if strings.EqualFold(base, "sshd_config") {
+			return "sshd_config"
+		}
+		if strings.EqualFold(base, "administrators_authorized_keys") {
+			return "administrators_authorized_keys"
 		}
 		return file
 	}
