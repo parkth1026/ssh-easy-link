@@ -3,7 +3,7 @@
 // so both only read real state or print a plan (the one allowed exception to the sandbox rule).
 // Compared: exit code; SchemaVersion, Role, Action, Executed, Success; PLAN present when C# has one; Stage of the
 // first FAIL row. Full outputs go to the temp folder and the git-ignored artifacts/ folder only.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from './harness.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

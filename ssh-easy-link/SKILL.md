@@ -5,7 +5,7 @@ description: 用 ssh-easy-link.exe 把两台 Windows 电脑用 OpenSSH 免密连
 
 # ssh-easy-link（CLI，3.x）
 
-一个 Bun 单文件程序 `dist/ssh-easy-link.exe`。同一个程序在两台电脑上运行：
+一个 Go 单文件程序 `dist/ssh-easy-link.exe`（约 5 MB，无运行时依赖）。同一个程序在两台电脑上运行：
 
 - `connect …` 在**发起端**运行。私钥留在这台电脑。
 - `accept …` 在**被连接端**运行。`--user` 是这台电脑的本地账号。
@@ -90,8 +90,8 @@ description: 用 ssh-easy-link.exe 把两台 Windows 电脑用 OpenSSH 免密连
 
 ```bash
 cd ssh-easy-link
-bun run build   # → dist/ssh-easy-link.exe（GUI 子系统）
-bun run test    # tests/m1，全部在临时沙箱里跑，需要本机 sshd 在 127.0.0.1:22 运行
+node scripts/build.mjs               # 需要 Go；→ dist/ssh-easy-link.exe（GUI 子系统）
+node --test "tests/m1/*.test.mjs"    # 测试驱动已构建的 exe，全部在临时沙箱里跑，需要本机 sshd 在 127.0.0.1:22 运行
 ```
 
 测试用 `SSH_EASY_LINK_HOME`（充当 `~`）和 `SSH_EASY_LINK_DATA`（数据与备份目录）指向临时目录；`SSH_EASY_LINK_SSH` 等变量可替换 OpenSSH 工具。生产环境不要设置它们。

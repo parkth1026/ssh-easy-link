@@ -3,9 +3,9 @@
   "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "让不懂电脑的人把两台电脑用 SSH 连起来：引擎 + --json CLI（Bun 单文件程序）",
+  "description": "让不懂电脑的人把两台电脑用 SSH 连起来：引擎 + --json CLI（Go 单文件程序）",
   "scripts": {
-    "build": "bun build --compile --windows-hide-console --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/main.mjs --outfile dist/ssh-easy-link.exe",
-    "test": "bun test --timeout 120000 tests/m1"
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node --test \"tests/m1/*.test.mjs\""
   }
 }

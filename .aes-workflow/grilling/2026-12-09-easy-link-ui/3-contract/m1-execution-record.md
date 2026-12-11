@@ -1,6 +1,6 @@
 # M1 执行记录
 
-契约：`contract.md`（M1）。任务票：#8（Part of #7）。本文件只记录执行结果与用户确认的偏差，不修改契约本身。
+契约：`contract.md`（M1）。任务票：#8 与 #14（Part of #7）。本文件只记录执行结果与用户确认的偏差，不修改契约本身。
 
 ## Verify 结果（2026-12-10，开发机 Win11，普通权限终端）
 
@@ -38,3 +38,22 @@
 - 现场重新构建 EXE，隔离与工作区候选 SHA256 相同：019CBB3A3C0FD128B945741A15C5875A761621F58EEFBB3A19F634F0AE18E7BE。
 - /simplify 对新增修复进行复查；未发现阻塞问题。
 - 合同列出的交付后人工复核尚未实测，不计入已通过项目。
+
+## Go 重写复验（#14，2026-12-11，开发机 Win11，普通权限终端）
+
+| AC | 命令（在 `ssh-easy-link/` 下） | 结果 |
+| --- | --- | --- |
+| AC-001 | `node --test tests/m1/cli-compat.test.mjs` | 退出码 0，14 条旧版现场差分全部一致 |
+| AC-002 | `node --test tests/m1/manage.test.mjs` | 退出码 0，26 条通过 |
+| AC-003 | `node --test tests/m1/config-golden.test.mjs` | 退出码 0，22 条通过 |
+| AC-004 | `node --test tests/m1/backup.test.mjs` | 退出码 0，5 条通过 |
+| AC-005 | `node --test tests/m1/check.test.mjs` | 退出码 0，10 条通过 |
+| AC-006 | `node scripts/build.mjs && node --test tests/m1/binary.test.mjs` | 退出码 0，4 条通过 |
+
+- 黑盒测试断言与 `e6947a8` 保持一致，未做放宽；`npm test` 现执行 `node scripts/build.mjs && node --test "tests/m1/*.test.mjs"`，6 套测试文件并发运行 81 条全部通过，0 失败。
+- `go vet ./...` 与 `go test -count=1 ./...` 全部通过，覆盖远端 PowerShell `-EncodedCommand` 字节黄金校验、沙箱互斥锁命名隔离校验与 `-H=windowsgui` 程序附加父终端屏幕缓冲区输出校验。
+- `/simplify` 三路审查后修复了 4 类真实隐患：`AttachConsole` 后未重绑 Go 标准文件对象导致交互终端无输出、子进程超时终止作业句柄关闭竞态、备份跟踪对权限错误误记为文件不存在，以及用 `NtResumeProcess` 替换全系统线程快照。
+- Codex 与 Antigravity 只读交叉审查后修复 7 项：别名比较改回与旧版一致的小写比较（`EqualFold` 会把 `s` 与 `ſ` 视为同名而删错连接）、`connect link` 登录完成后重新计算 known_hosts、无控制台时不把空 `os.Stderr` 交给 ssh、环境变量缺 `USERNAME` 时回退到进程账号、构建脚本路径转义、测试适配层恢复单测超时并对错误类型判失败、附加控制台后开启 ANSI 颜色处理。随后第二轮 `/simplify` 修正了用户名回退的分隔符并补单测。
+- 等待输入密码超时被误报为「密码错误」是旧版既有问题，另开票处理。
+- 构建产物 `dist/ssh-easy-link.exe` 体积为 4649472 字节，SHA256 为 `2771E5C6381EF8692936A4E2781B18A293764531A06ED71D7AEF1927D8D78062`；`node scripts/build.mjs --all` 交叉编译 `linux/amd64` 与 `darwin/arm64` 通过。
+- 合同列出的交付后真机人工复核尚未实测，不计入已通过项目。

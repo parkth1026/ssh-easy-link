@@ -2,7 +2,7 @@
 // per step, no file touched) and execute with --apply (backup first). Wrong requests fail directly without a plan.
 // Network targets are only the local sshd on 127.0.0.1 (with the nonexistent account golden-nobody) and the closed
 // port 127.0.0.1:1, so nothing ever asks for a password.
-import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, test } from './harness.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { localHostKey, makeKey, managedBlock, run, sandbox } from './helpers.mjs';

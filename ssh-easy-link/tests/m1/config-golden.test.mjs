@@ -1,5 +1,5 @@
 // AC-003: reading and rewriting ~/.ssh/config matches the locked golden data byte for byte.
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, test } from './harness.mjs';
 import fs from 'node:fs';
 import { fixture, managedBlock, readFixture, run, sandbox } from './helpers.mjs';
 

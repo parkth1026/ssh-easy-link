@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 
 export const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPO = path.resolve(PACKAGE, '..');
-export const MAIN = path.join(PACKAGE, 'src', 'main.mjs');
 export const EXE = path.join(PACKAGE, 'dist', 'ssh-easy-link.exe');
 export const FIXTURES = path.join(REPO, '.aes-workflow', 'grilling', '2026-12-09-easy-link-ui', '3-contract', 'fixtures');
 export const FAKE_SSH = path.join(PACKAGE, 'tests', 'm1', 'fake-ssh.mjs');
@@ -35,18 +34,36 @@ export function sandbox(configText = null) {
 export const fixture = (...parts) => path.join(FIXTURES, ...parts);
 export const readFixture = (...parts) => fs.readFileSync(fixture(...parts));
 
+const GO_SOURCES = ['cmd', 'internal'].map(d => path.join(PACKAGE, d));
+function newestSource() {
+  let newest = 0;
+  for (const dir of GO_SOURCES)
+    for (const f of fs.readdirSync(dir, { recursive: true }))
+      if (String(f).endsWith('.go')) newest = Math.max(newest, fs.statSync(path.join(dir, String(f))).mtimeMs);
+  return newest;
+}
+let checked = false;
+/** The tests drive dist/ssh-easy-link.exe; refuse to test a missing or stale build instead of silently using it. */
+function built(exe) {
+  if (exe !== EXE || checked) return exe;
+  if (!fs.existsSync(EXE)) throw new Error('缺少 dist/ssh-easy-link.exe：先运行 node scripts/build.mjs。');
+  if (fs.statSync(EXE).mtimeMs < newestSource()) throw new Error('dist/ssh-easy-link.exe 比 Go 源码旧：先运行 node scripts/build.mjs。');
+  checked = true;
+  return exe;
+}
+
 function parse(stdout) { try { return JSON.parse(stdout); } catch { return null; } }
 
-/** Runs the program from source (or the built exe) with stdin closed, so any password prompt would fail, not hang. */
-export function run(args, { env = process.env, exe = null, timeout = 90000 } = {}) {
-  const [file, argv] = exe ? [exe, args] : [process.execPath, [MAIN, ...args]];
+/** Runs the built exe (or another program, e.g. the C# one) with stdin closed, so any password prompt would fail, not hang. */
+export function run(args, { env = process.env, exe = EXE, timeout = 90000 } = {}) {
+  const [file, argv] = [built(exe), args];
   const result = spawnSync(file, argv, { env, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   return { code: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', json: parse(result.stdout ?? ''), error: result.error };
 }
 
 /** Same as run() but async, for running several processes at once. */
-export function runAsync(args, { env = process.env, exe = null, timeout = 90000 } = {}) {
-  const [file, argv] = exe ? [exe, args] : [process.execPath, [MAIN, ...args]];
+export function runAsync(args, { env = process.env, exe = EXE, timeout = 90000 } = {}) {
+  const [file, argv] = [built(exe), args];
   return new Promise(resolve => {
     const child = spawn(file, argv, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '', stderr = '';

@@ -1,7 +1,7 @@
 // AC-004: every --apply backs up first (v2: original bytes + owner/DACL + SHA256 + what was done); `backups` lists
 // newest first with v1 marked not restorable; restore accepts only v2, puts bytes and DACL back (checked with an
 // icacls readback on the real file system), and saves the current state before restoring.
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, test } from './harness.mjs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -41,7 +41,7 @@ test('backups 按时间倒序；旧版 v1 备份标 restorable:false', () => {
   fs.writeFileSync(path.join(v1, 'manifest.json'), JSON.stringify({ Files: [{ Path: 'C:\\ProgramData\\ssh\\sshd_config' }] }));
   const first = cli(['connect', 'rename', '--alias', 'office', '--new-alias', 'step1', '--apply']);
   // Backup folder names carry the second; wait so the two changes sort strictly.
-  Bun.sleepSync(1100);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
   const second = cli(['connect', 'rename', '--alias', 'step1', '--new-alias', 'step2', '--apply']);
   const list = cli(['backups']);
   expect(list.code).toBe(0);

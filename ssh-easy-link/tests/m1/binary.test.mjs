@@ -1,12 +1,12 @@
 // AC-006: the built single-file exe is a GUI-subsystem program (no console window on double click) whose stdout an AI
-// caller can still read completely through a pipe, with the documented exit codes. Run after `bun run build`.
-import { afterEach, beforeAll, expect, test } from 'bun:test';
+// caller can still read completely through a pipe, with the documented exit codes. Run after `node scripts/build.mjs`.
+import { afterEach, beforeAll, expect, test } from './harness.mjs';
 import fs from 'node:fs';
 import { EXE, managedBlock, run, sandbox } from './helpers.mjs';
 
 let box;
 beforeAll(() => {
-  if (!fs.existsSync(EXE)) throw new Error('缺少 dist/ssh-easy-link.exe：先运行 bun run build。');
+  if (!fs.existsSync(EXE)) throw new Error('缺少 dist/ssh-easy-link.exe：先运行 node scripts/build.mjs。');
 });
 afterEach(() => box?.cleanup());
 

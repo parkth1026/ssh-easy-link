@@ -2,7 +2,7 @@
 // password. Real cases use the local sshd on 127.0.0.1 with the nonexistent account golden-nobody; `ok` uses the fake
 // ssh program. Every ssh call goes through fake-ssh.mjs, which logs its arguments, so the test can prove each one
 // carried BatchMode=yes, a 3-second ConnectTimeout and ProxyJump=none.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from './harness.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
