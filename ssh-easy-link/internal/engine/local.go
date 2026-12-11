@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -217,9 +215,7 @@ func saveSandboxState(sandboxDir string, st *sandboxLocalState) error {
 	return saveSandboxStateLocked(sandboxDir, st)
 }
 
-func loadOrInitSandboxState(sandboxDir string) (*sandboxLocalState, error) {
-	sandboxStateMu.Lock()
-	defer sandboxStateMu.Unlock()
+func loadOrInitSandboxStateLocked(sandboxDir string) (*sandboxLocalState, error) {
 	if err := noLinks(sandboxDir); err != nil {
 		return nil, err
 	}
@@ -287,8 +283,14 @@ func loadOrInitSandboxState(sandboxDir string) (*sandboxLocalState, error) {
 	return &st, nil
 }
 
+func loadOrInitSandboxState(sandboxDir string) (*sandboxLocalState, error) {
+	sandboxStateMu.Lock()
+	defer sandboxStateMu.Unlock()
+	return loadOrInitSandboxStateLocked(sandboxDir)
+}
+
 func readSandboxProtectedText(file string) (string, error) {
-	if localSandboxDir() == "" || realTokenIsElevated() || !supported {
+	if !useWindowsSandboxDACLLock() {
 		return readTextOr(file, "")
 	}
 	sandboxKeyMu.Lock()
@@ -320,7 +322,7 @@ func writeLocalProtectedFile(file, content string) error {
 	defer sandboxKeyMu.Unlock()
 	var origSddl string
 	unlocked := false
-	if localSandboxDir() != "" && !realTokenIsElevated() && supported && exists(file) {
+	if useWindowsSandboxDACLLock() && exists(file) {
 		var err error
 		origSddl, err = getSddl(file)
 		if err != nil {
@@ -377,14 +379,26 @@ func saveProdKeyMeta(p Paths, meta map[string]LocalKey) {
 	saveProdKeyMetaLocked(p, meta)
 }
 
+func newManualLocalKey(pub *PublicKey, targetFile string) LocalKey {
+	return LocalKey{
+		Comment:     cmp.Or(pub.Comment, pub.Type),
+		Source:      "manual",
+		Added:       time.Now().Format("2006-01-02"),
+		Fingerprint: pub.Fingerprint,
+		File:        filepath.Base(targetFile),
+	}
+}
+
 func (e *Engine) updateLocalKeyMeta(mutate func(meta map[string]LocalKey) bool) error {
 	if sandboxDir := localSandboxDir(); sandboxDir != "" {
-		st, err := loadOrInitSandboxState(sandboxDir)
+		sandboxStateMu.Lock()
+		defer sandboxStateMu.Unlock()
+		st, err := loadOrInitSandboxStateLocked(sandboxDir)
 		if err != nil {
 			return err
 		}
 		if mutate(st.KeyMeta) {
-			return saveSandboxState(sandboxDir, st)
+			return saveSandboxStateLocked(sandboxDir, st)
 		}
 		return nil
 	}
@@ -490,6 +504,10 @@ func (e *Engine) prodAuthorizedKeysPath() string {
 }
 
 func (e *Engine) localStatus() (LocalStatusPayload, error) {
+	return e.platform.Status(e)
+}
+
+func (e *Engine) windowsLocalStatus() (LocalStatusPayload, error) {
 	if sandboxDir := localSandboxDir(); sandboxDir != "" {
 		st, err := loadOrInitSandboxState(sandboxDir)
 		if err != nil {
@@ -838,13 +856,7 @@ func (e *Engine) localAddKey(o *Options) error {
 	if err := e.begin("添加授权公钥", "添加授权钥匙 "+label); err != nil {
 		return err
 	}
-	entry := LocalKey{
-		Comment:     cmp.Or(pub.Comment, pub.Type),
-		Source:      "manual",
-		Added:       time.Now().Format("2006-01-02"),
-		Fingerprint: pub.Fingerprint,
-		File:        filepath.Base(targetFile),
-	}
+	entry := newManualLocalKey(pub, targetFile)
 	if err := e.guarded(false, func() error {
 		if err := e.snap.track(targetFile); err != nil {
 			return err
@@ -1244,8 +1256,9 @@ func runLocalMutatingCLI(ctx context.Context, args []string, role, action string
 	if !apply {
 		return runCommandJSON(append(slices.Clone(args), "--json"))
 	}
+	platform := currentPlatformAdapter(CurrentPaths())
 	if needsAdmin && !isElevated() {
-		return RunElevatedCLI(ctx, args, role, action)
+		return platform.RunElevatedCLI(ctx, args, role, action)
 	}
 	return runCommandJSON(append(slices.Clone(args), "--apply", "--json"))
 }
@@ -1255,6 +1268,11 @@ func WebGetLocal() WebResponse {
 }
 
 func WebLocalCheck() WebResponse {
+	e := New(CurrentPaths())
+	return e.platform.LocalCheck(e)
+}
+
+func (e *Engine) windowsLocalCheck() WebResponse {
 	r := NewReport()
 	r.Role = "accept"
 	r.Action = "check"
@@ -1325,7 +1343,6 @@ func WebLocalCheck() WebResponse {
 		return WebJSON(200, r)
 	}
 
-	e := New(CurrentPaths())
 	s, err := e.host.service()
 	if err != nil {
 		s = nil
@@ -1385,14 +1402,7 @@ func WebLocalCheck() WebResponse {
 }
 
 func WebOpenSystemSettings() WebResponse {
-	if localSandboxDir() == "" && runtime.GOOS == "darwin" {
-		cmd := exec.Command("open", "x-apple.systempreferences:com.apple.Sharing-Settings.extension")
-		if err := cmd.Start(); err != nil {
-			return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
-		}
-		go func() { _ = cmd.Wait() }()
-	}
-	return WebJSON(200, ActionAck{OK: true})
+	return currentPlatformAdapter(CurrentPaths()).OpenSystemSettings()
 }
 
 func WebLocalService(ctx context.Context, body map[string]any) WebResponse {
@@ -1404,7 +1414,8 @@ func WebLocalService(ctx context.Context, body map[string]any) WebResponse {
 	if enabled {
 		action = "serve"
 	}
-	return runLocalMutatingCLI(ctx, []string{"accept", action}, "accept", action, apply, true)
+	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb(action)
+	return runLocalMutatingCLI(ctx, []string{"accept", action}, "accept", action, apply, needsAdmin)
 }
 
 func WebLocalAutostart(ctx context.Context, body map[string]any) WebResponse {
@@ -1413,7 +1424,8 @@ func WebLocalAutostart(ctx context.Context, body map[string]any) WebResponse {
 		return *errResp
 	}
 	args := []string{"accept", "autostart", "--enabled", strconv.FormatBool(enabled)}
-	return runLocalMutatingCLI(ctx, args, "accept", "autostart", apply, true)
+	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb("autostart")
+	return runLocalMutatingCLI(ctx, args, "accept", "autostart", apply, needsAdmin)
 }
 
 func WebLocalPasswordLogin(ctx context.Context, body map[string]any) WebResponse {
@@ -1422,21 +1434,16 @@ func WebLocalPasswordLogin(ctx context.Context, body map[string]any) WebResponse
 		return *errResp
 	}
 	args := []string{"accept", "password-login", "--enabled", strconv.FormatBool(enabled)}
-	if apply && !isElevated() && !enabled {
+	platform := currentPlatformAdapter(CurrentPaths())
+	needsAdmin := platform.NeedsAdminForWeb("password-login")
+	if apply && needsAdmin && !isElevated() && !enabled {
 		paths := CurrentPaths()
 		e := New(paths)
-		if localSandboxDir() != "" {
-			if st, err := e.localStatus(); err == nil && len(st.Keys) == 0 {
-				return runCommandJSON(append(slices.Clone(args), "--json"))
-			}
-		} else {
-			info, err := os.Stat(e.prodAuthorizedKeysPath())
-			if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
-				return runCommandJSON(append(slices.Clone(args), "--json"))
-			}
+		if st, err := e.localStatus(); err == nil && len(st.Keys) == 0 {
+			return runCommandJSON(append(slices.Clone(args), "--json"))
 		}
 	}
-	return runLocalMutatingCLI(ctx, args, "accept", "password-login", apply, true)
+	return runLocalMutatingCLI(ctx, args, "accept", "password-login", apply, needsAdmin)
 }
 
 func WebLocalPeers(ctx context.Context, body map[string]any) WebResponse {
@@ -1472,7 +1479,8 @@ func WebLocalPeers(ctx context.Context, body map[string]any) WebResponse {
 	if len(cleaned) > 0 {
 		args = append(args, "--peer-ip", strings.Join(cleaned, ","))
 	}
-	return runLocalMutatingCLI(ctx, args, "accept", "firewall", apply, true)
+	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb("firewall")
+	return runLocalMutatingCLI(ctx, args, "accept", "firewall", apply, needsAdmin)
 }
 
 func WebLocalPort(ctx context.Context, body map[string]any) WebResponse {
@@ -1485,7 +1493,8 @@ func WebLocalPort(ctx context.Context, body map[string]any) WebResponse {
 		return WebInvalid("port", "端口范围 1–65535。")
 	}
 	args := []string{"accept", "port", "--port", strconv.Itoa(port)}
-	return runLocalMutatingCLI(ctx, args, "accept", "port", apply, true)
+	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb("port")
+	return runLocalMutatingCLI(ctx, args, "accept", "port", apply, needsAdmin)
 }
 
 func WebLocalAddKey(ctx context.Context, body map[string]any) WebResponse {
@@ -1516,7 +1525,8 @@ func WebLocalAddKey(ctx context.Context, body map[string]any) WebResponse {
 		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
 	}
 	args := []string{"accept", "setup", "--public-key-file", keyFile}
-	return runLocalMutatingCLI(ctx, args, "accept", "setup", apply, true)
+	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb("setup")
+	return runLocalMutatingCLI(ctx, args, "accept", "setup", apply, needsAdmin)
 }
 
 func WebLocalRemoveKey(ctx context.Context, fingerprint string, body map[string]any) WebResponse {
@@ -1529,13 +1539,14 @@ func WebLocalRemoveKey(ctx context.Context, fingerprint string, body map[string]
 		return WebInvalid("fingerprint", "请求字段不正确。")
 	}
 	args := []string{"accept", "revoke", "--fingerprint", fp}
-	if apply && !isElevated() {
+	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb("revoke")
+	if apply && needsAdmin && !isElevated() {
 		precheck := runCommandJSON(append(slices.Clone(args), "--json"))
 		if precheck.Status != 200 {
 			return precheck
 		}
 	}
-	return runLocalMutatingCLI(ctx, args, "accept", "revoke", apply, true)
+	return runLocalMutatingCLI(ctx, args, "accept", "revoke", apply, needsAdmin)
 }
 
 func WebGetBackups() WebResponse {
@@ -1574,10 +1585,17 @@ func WebRestoreBackup(ctx context.Context, id string, body map[string]any) WebRe
 	if err != nil {
 		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
 	}
-	paths := CurrentPaths()
-	needsAdmin := len(m.CreatedRules) > 0 || slices.ContainsFunc(m.Files, func(f manifestFile) bool {
-		return !samePath(f.Path, paths.Config()) && !samePath(f.Path, paths.KnownHosts())
-	})
+	e := New(CurrentPaths())
+	needsAdmin, inspectErr := e.inspectRestoreManifest(m)
+	if apply && inspectErr != nil {
+		r := NewReport()
+		r.Role = "restore"
+		r.Action = "restore"
+		r.Executed = false
+		r.Add("恢复", "FAIL", inspectErr.Error(), "")
+		r.Meta.Set("needsAdmin", needsAdmin)
+		return WebJSON(200, r)
+	}
 	if !apply {
 		r := NewReport()
 		r.Role = "restore"

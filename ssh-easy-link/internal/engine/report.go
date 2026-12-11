@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/user"
 	"time"
 )
 
@@ -52,16 +51,8 @@ func machineName() string {
 	return cmp.Or(os.Getenv("COMPUTERNAME"), name)
 }
 
-// userName is the environment USERNAME, else the account of this process token (JS: os.userInfo().username), so a
-// caller with a trimmed environment still gets a name.
 func userName() string {
-	if name := os.Getenv("USERNAME"); name != "" {
-		return name
-	}
-	if u, err := user.Current(); err == nil {
-		return lastSegment(u.Username)
-	}
-	return ""
+	return defaultUserName()
 }
 
 func qualifiedUser() string {

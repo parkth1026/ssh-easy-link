@@ -5,7 +5,10 @@ package engine
 // patterns that used it are applied line by line here.
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -292,4 +295,31 @@ func setSshdPort(existing string, port int) string {
 		rawLines = slices.Insert(rawLines, 0, directive)
 	}
 	return strings.Join(rawLines, eol)
+}
+
+func ensureLinuxSshdPrivSepDir(sandboxDir string) {
+	if sandboxDir == "" && posixModeModel && os.Geteuid() == 0 && exists("/run") && !exists("/run/sshd") {
+		_ = os.MkdirAll("/run/sshd", 0o755)
+	}
+}
+
+func validateAndWriteSshdConfigFile(ctx context.Context, cfgPath, updated, sandboxDir string, check func(context.Context, string) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		return err
+	}
+	candidate := cfgPath + ".ssh-link-check-" + hex32()
+	if err := createNewMode(candidate, updated, 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(candidate)
+	if check != nil {
+		ensureLinuxSshdPrivSepDir(sandboxDir)
+		if err := check(ctx, candidate); err != nil {
+			return err
+		}
+	}
+	return atomicWrite(cfgPath, updated)
 }
