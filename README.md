@@ -4,8 +4,9 @@
 
 | 目录 | 内容 |
 |---|---|
-| `windows-ssh-link/` | 现行 C# 版技能（仅 Windows），从 parking-agents 迁入并保留提交历史。地图 #6 |
-| `spikes/` | 跨平台重写的可行性实测与界面样图。地图 #7 |
+| `ssh-easy-link/` | 跨平台 Go 单文件实现，提供本地网页界面与 `--json` CLI。地图 #7 |
+| `windows-ssh-link/` | 旧版 C# 技能，仅支持 Windows，从 parking-agents 迁入并保留提交历史。地图 #6 |
+| `spikes/` | 跨平台重写早期的可行性实测与界面样图。地图 #7 |
 
 ## Issue 编号对照
 
