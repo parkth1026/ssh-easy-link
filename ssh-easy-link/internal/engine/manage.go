@@ -6,6 +6,7 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -611,7 +612,7 @@ func (e *Engine) edit(o *Options) error {
 		} else {
 			r.Add("主机指纹", "WARN", "首次信任："+fingerprints(t.HostKeys), "要防中间人，在对方电脑核对该指纹。")
 		}
-		if known, err = knownHostsWith(e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, t.HostKeys); err != nil {
+		if known, err = knownHostsWith(context.Background(), e.runner, e.paths.KnownHosts(), t.HostID(), t.HostKeys, t.HostKeys); err != nil {
 			return err
 		}
 		hasKnown = true

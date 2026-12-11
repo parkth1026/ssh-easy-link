@@ -28,6 +28,7 @@ type fakeClipboard struct {
 	transferred  map[uintptr]bool
 	nextHandle   uintptr
 	openAttempts int
+	ownerProcess string
 }
 
 func newFakeClipboard(t *testing.T, failures []string, unavailable int) *fakeClipboard {
@@ -142,6 +143,11 @@ func (f *fakeClipboard) Free(memory uintptr) {
 
 func (f *fakeClipboard) Close() {
 	f.events = append(f.events, clipboardEvent{kind: "close"})
+}
+
+func (f *fakeClipboard) OwnerProcessName() string {
+	f.events = append(f.events, clipboardEvent{kind: "owner", name: f.ownerProcess})
+	return f.ownerProcess
 }
 
 func (f *fakeClipboard) filter(kind string) []clipboardEvent {
@@ -375,5 +381,62 @@ func TestFakeClipboardSandboxHook(t *testing.T) {
 	busy := WriteFinalClipboard("ssh office", "final", FinalClipboardFormats)
 	if busy.OK || busy.Message != "剪贴板被其他程序占用。" {
 		t.Fatalf("expected busy failure, got %+v", busy)
+	}
+}
+
+func TestWriteBootstrapToNativeOmitsExcludeMonitorMarkerAndReportsBusyProcess(t *testing.T) {
+	f := newFakeClipboard(t, nil, 0)
+	boot, errResp := BuildBootstrap("windows", 22)
+	if errResp != nil {
+		t.Fatalf("BuildBootstrap failed: %+v", errResp)
+	}
+	written, openFailed, proc := WriteClipboardToNative(boot.Text, BootstrapClipboardFormats, f, noDelay)
+	if !written || openFailed || proc != "" {
+		t.Fatalf("WriteClipboardToNative = (%v, %v, %q), want (true, false, \"\")", written, openFailed, proc)
+	}
+	var setNames []string
+	for _, s := range f.filter("set") {
+		setNames = append(setNames, s.name)
+	}
+	want := append(slices.Clone(BootstrapClipboardFormats), "CF_UNICODETEXT")
+	if !slices.Equal(setNames, want) {
+		t.Fatalf("bootstrap set order = %v, want %v", setNames, want)
+	}
+	if slices.Contains(setNames, "ExcludeClipboardContentFromMonitorProcessing") {
+		t.Fatalf("bootstrap clipboard must omit ExcludeClipboardContentFromMonitorProcessing, got %v", setNames)
+	}
+
+	busyFake := newFakeClipboard(t, nil, 100)
+	busyFake.ownerProcess = "rdpclip.exe"
+	var out bytes.Buffer
+	reqRaw, _ := marshal(map[string]any{
+		"text":    boot.Text,
+		"purpose": "bootstrap",
+		"formats": BootstrapClipboardFormats,
+	})
+	code := runClipboardWorkerOut(bytes.NewReader(reqRaw), &out, func() (ClipboardNative, error) { return busyFake, nil })
+	if code != clipboardExitBusy || out.String() != "rdpclip.exe" {
+		t.Fatalf("worker busy code=%d out=%q, want %d \"rdpclip.exe\"", code, out.String(), clipboardExitBusy)
+	}
+}
+
+func TestClipboardBusyProcessEnvOverridesFakeAndFinal(t *testing.T) {
+	rec := filepath.Join(t.TempDir(), "clipboard.jsonl")
+	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD", rec)
+	t.Setenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS", "UU远程.exe")
+
+	ack, errResp := WriteBootstrapClipboard("windows", 2222)
+	if errResp != nil {
+		t.Fatalf("WriteBootstrapClipboard unexpected error: %+v", errResp)
+	}
+	if ack.OK || ack.Process != "UU远程.exe" || !strings.Contains(ack.Message, "UU远程.exe") {
+		t.Fatalf("busy bootstrap ack = %+v", ack)
+	}
+	if _, err := os.Stat(rec); !os.IsNotExist(err) {
+		t.Fatalf("clipboard log must not be written when busy, stat err = %v", err)
+	}
+
+	if _, macErr := WriteBootstrapClipboard("macos", 22); macErr == nil || macErr.Status != 400 {
+		t.Fatalf("macos bootstrap clipboard must return 400, got %+v", macErr)
 	}
 }

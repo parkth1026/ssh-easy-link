@@ -1,6 +1,10 @@
 package web
 
-import "ssh-easy-link/internal/engine"
+import (
+	"context"
+
+	"ssh-easy-link/internal/engine"
+)
 
 type AdapterOp string
 
@@ -15,18 +19,23 @@ const (
 	OpOpenFolder     AdapterOp = "openSshFolder"
 	OpWriteClipboard AdapterOp = "writeClipboard"
 	OpChangeHost     AdapterOp = "changeHost"
+	OpGetBootstrap   AdapterOp = "getBootstrap"
+	OpProbeReady     AdapterOp = "probeReady"
+	OpPairLink       AdapterOp = "pairLink"
+	OpPairCancel     AdapterOp = "pairCancel"
 )
 
 type AdapterCall struct {
-	Op      AdapterOp      `json:"op"`
-	Method  string         `json:"method"`
-	Path    string         `json:"path"`
-	Body    map[string]any `json:"body"`
-	Alias   string         `json:"alias,omitempty"`
-	Action  string         `json:"action,omitempty"`
-	Text    *string        `json:"text,omitempty"`
-	Purpose string         `json:"purpose,omitempty"`
-	Formats []string       `json:"formats,omitempty"`
+	Context context.Context `json:"-"`
+	Op      AdapterOp       `json:"op"`
+	Method  string          `json:"method"`
+	Path    string          `json:"path"`
+	Body    map[string]any  `json:"body"`
+	Alias   string          `json:"alias,omitempty"`
+	Action  string          `json:"action,omitempty"`
+	Text    *string         `json:"text,omitempty"`
+	Purpose string          `json:"purpose,omitempty"`
+	Formats []string        `json:"formats,omitempty"`
 }
 
 type Adapter interface {
@@ -50,6 +59,18 @@ func (engineAdapter) Dispatch(call AdapterCall) engine.WebResponse {
 	case OpOpenTerminal:
 		return engine.WebOpenTerminal(call.Alias)
 	case OpWriteClipboard:
+		if call.Purpose == "bootstrap" {
+			osVal, _ := call.Body["os"].(string)
+			portNum := 22
+			if p, ok := engine.ParseBodyPort(call.Body["port"]); ok {
+				portNum = p
+			}
+			ack, errResp := engine.WriteBootstrapClipboard(osVal, portNum)
+			if errResp != nil {
+				return *errResp
+			}
+			return engine.WebJSON(200, ack)
+		}
 		text := ""
 		if call.Text != nil {
 			text = *call.Text
@@ -62,7 +83,26 @@ func (engineAdapter) Dispatch(call AdapterCall) engine.WebResponse {
 		return engine.WebGetPublicKey()
 	case OpOpenFolder:
 		return engine.WebOpenSSHFolder()
+	case OpGetBootstrap:
+		osVal, _ := call.Body["os"].(string)
+		portNum := 22
+		if p, ok := engine.ParseBodyPort(call.Body["port"]); ok {
+			portNum = p
+		}
+		return engine.WebGetBootstrap(osVal, portNum)
+	case OpProbeReady:
+		ipVal, _ := call.Body["ip"].(string)
+		portNum := 22
+		if p, ok := engine.ParseBodyPort(call.Body["port"]); ok {
+			portNum = p
+		}
+		return engine.WebProbeReady(call.Context, ipVal, portNum)
+	case OpPairLink:
+		return engine.WebPairLink(call.Body)
+	case OpPairCancel:
+		return engine.WebPairCancel()
 	default:
 		return engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil)
 	}
 }
+

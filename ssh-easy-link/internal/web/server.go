@@ -562,12 +562,12 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	call, immediate := matchAdapterRoute(r.Method, escapedPath, body)
+	call, immediate := matchAdapterRoute(r.Method, escapedPath, r.URL.Query(), body)
 	if immediate != nil {
 		writeWebResponse(w, *immediate)
 		return
 	}
-
+	call.Context = r.Context()
 	s.mu.Lock()
 	s.pending++
 	if len(s.sessions) == 0 {
@@ -610,6 +610,7 @@ func readJSONObject(r io.Reader) (map[string]any, bool) {
 		return map[string]any{}, true
 	}
 	raw, err := io.ReadAll(io.LimitReader(r, maxJSONBodyBytes+1))
+	defer clear(raw)
 	if err != nil || len(raw) > maxJSONBodyBytes {
 		return nil, false
 	}
@@ -632,14 +633,179 @@ func readJSONObject(r io.Reader) (map[string]any, bool) {
 	return obj, true
 }
 
-func matchAdapterRoute(method, escapedPath string, body map[string]any) (*AdapterCall, *engine.WebResponse) {
-	badInput := func() (*AdapterCall, *engine.WebResponse) {
-		res := engine.WebError(400, "INVALID_FIELD", "请求字段不正确。", nil)
-		return nil, &res
+func parseQueryPort(query url.Values) (int, bool) {
+	raw := query.Get("port")
+	if raw == "" {
+		return 22, true
 	}
+	for i := range len(raw) {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 65535 {
+		return 0, false
+	}
+	return n, true
+}
+
+func validTargetHostToken(ip string) bool {
+	if ip == "" || strings.HasPrefix(ip, "-") || !utf8.ValidString(ip) || engine.ExceedsUTF16Units(ip, 255) {
+		return false
+	}
+	for _, r := range ip {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func invalidRouteField(field, msg string) (*AdapterCall, *engine.WebResponse) {
+	res := engine.WebInvalid(field, msg)
+	return nil, &res
+}
+
+func badRouteInput() (*AdapterCall, *engine.WebResponse) {
+	res := engine.WebError(400, "INVALID_FIELD", "请求字段不正确。", nil)
+	return nil, &res
+}
+
+func matchClipboardRoute(method, escapedPath string, body map[string]any) (*AdapterCall, *engine.WebResponse) {
+	purpose, ok := body["purpose"].(string)
+	if !ok {
+		return badRouteInput()
+	}
+	switch purpose {
+	case "final":
+		for k := range body {
+			if k != "purpose" && k != "text" {
+				return invalidRouteField(k, "这个操作不接受该字段。")
+			}
+		}
+		text, ok := body["text"].(string)
+		if !ok {
+			return invalidRouteField("text", "请求字段不正确。")
+		}
+		return &AdapterCall{
+			Op:      OpWriteClipboard,
+			Method:  method,
+			Path:    escapedPath,
+			Body:    body,
+			Text:    &text,
+			Purpose: "final",
+			Formats: slices.Clone(engine.FinalClipboardFormats),
+		}, nil
+	case "bootstrap":
+		if _, hasText := body["text"]; hasText {
+			return invalidRouteField("text", "引导剪贴板由引擎自填命令，不接受外部文本。")
+		}
+		for k := range body {
+			if k != "purpose" && k != "os" && k != "port" {
+				return invalidRouteField(k, "这个操作不接受该字段。")
+			}
+		}
+		osVal, ok := body["os"].(string)
+		if !ok || (osVal != "windows" && osVal != "linux") {
+			return invalidRouteField("os", "不支持为该系统生成引导复制命令。")
+		}
+		portNum := 22
+		if rawPort, hasPort := body["port"]; hasPort {
+			parsedPort, portOK := engine.ParseBodyPort(rawPort)
+			if !portOK {
+				return invalidRouteField("port", "端口范围 1–65535。")
+			}
+			portNum = parsedPort
+		}
+		return &AdapterCall{
+			Op:      OpWriteClipboard,
+			Method:  method,
+			Path:    escapedPath,
+			Body:    map[string]any{"purpose": "bootstrap", "os": osVal, "port": portNum},
+			Purpose: "bootstrap",
+		}, nil
+	default:
+		return invalidRouteField("purpose", "请求字段不正确。")
+	}
+}
+
+func matchPairRoute(method, escapedPath string, query url.Values, body map[string]any) (*AdapterCall, *engine.WebResponse, bool) {
+	if method == http.MethodGet {
+		switch escapedPath {
+		case "/api/pair/bootstrap":
+			osParam := query.Get("os")
+			if !engine.ValidPairOS(osParam) {
+				call, errResp := invalidRouteField("os", "不支持的系统类型。")
+				return call, errResp, true
+			}
+			portNum, ok := parseQueryPort(query)
+			if !ok {
+				call, errResp := invalidRouteField("port", "端口范围 1–65535。")
+				return call, errResp, true
+			}
+			return &AdapterCall{
+				Op:     OpGetBootstrap,
+				Method: method,
+				Path:   escapedPath,
+				Body:   map[string]any{"os": osParam, "port": portNum},
+			}, nil, true
+		case "/api/pair/ready":
+			ipParam := query.Get("ip")
+			if !validTargetHostToken(ipParam) {
+				call, errResp := invalidRouteField("ip", "请输入有效的对方电脑地址。")
+				return call, errResp, true
+			}
+			portNum, ok := parseQueryPort(query)
+			if !ok {
+				call, errResp := invalidRouteField("port", "端口范围 1–65535。")
+				return call, errResp, true
+			}
+			return &AdapterCall{
+				Op:     OpProbeReady,
+				Method: method,
+				Path:   escapedPath,
+				Body:   map[string]any{"ip": ipParam, "port": portNum},
+			}, nil, true
+		}
+	}
+	if method == http.MethodPost {
+		switch escapedPath {
+		case "/api/pair/link":
+			params, errResp := engine.ValidatePairLinkEnvelope(body)
+			if errResp != nil {
+				return nil, errResp, true
+			}
+			return &AdapterCall{
+				Op:     OpPairLink,
+				Method: method,
+				Path:   escapedPath,
+				Body:   params.CleanBody(),
+			}, nil, true
+		case "/api/pair/cancel":
+			if len(body) > 0 {
+				call, errResp := badRouteInput()
+				return call, errResp, true
+			}
+			return &AdapterCall{
+				Op:     OpPairCancel,
+				Method: method,
+				Path:   escapedPath,
+				Body:   body,
+			}, nil, true
+		}
+	}
+	return nil, nil, false
+}
+
+func matchAdapterRoute(method, escapedPath string, query url.Values, body map[string]any) (*AdapterCall, *engine.WebResponse) {
 	notFound := func() (*AdapterCall, *engine.WebResponse) {
 		res := engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil)
 		return nil, &res
+	}
+
+	if call, errResp, matched := matchPairRoute(method, escapedPath, query, body); matched {
+		return call, errResp
 	}
 
 	if method == http.MethodGet {
@@ -659,20 +825,7 @@ func matchAdapterRoute(method, escapedPath string, body map[string]any) (*Adapte
 		case "/api/me/folder":
 			return &AdapterCall{Op: OpOpenFolder, Method: method, Path: escapedPath, Body: body}, nil
 		case "/api/clipboard":
-			purpose, ok1 := body["purpose"].(string)
-			text, ok2 := body["text"].(string)
-			if !ok1 || !ok2 || purpose != "final" {
-				return badInput()
-			}
-			return &AdapterCall{
-				Op:      OpWriteClipboard,
-				Method:  method,
-				Path:    escapedPath,
-				Body:    body,
-				Text:    &text,
-				Purpose: "final",
-				Formats: slices.Clone(engine.FinalClipboardFormats),
-			}, nil
+			return matchClipboardRoute(method, escapedPath, body)
 		}
 	}
 
@@ -687,7 +840,7 @@ func matchAdapterRoute(method, escapedPath string, body map[string]any) (*Adapte
 	rawAlias, action := rest[:slash], rest[slash+1:]
 	alias, err := url.PathUnescape(rawAlias)
 	if err != nil || !validRouteAlias(alias) {
-		return badInput()
+		return badRouteInput()
 	}
 
 	if method == http.MethodGet && action == "fingerprint" {

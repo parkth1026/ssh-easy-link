@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { computeDetailChecks, type CheckItemRow, type CheckVisualState } from './checks';
 import { getOsMeta, Icon, OsBadge, type IconName } from './icons';
+import { formatHostEndpoint } from './pairHelpers';
 import { StatusPill } from './ShellViews';
 import type {
   EngineReport,
@@ -496,7 +497,6 @@ export function HostDetailView({
   const hasTest = Boolean(report || host.lastTest);
   const lastTime = report?.Time ?? host.lastTest?.time ?? '刚刚';
   const [osTitle] = getOsMeta(host.os);
-  const portSuffix = host.port === 22 ? '' : `:${host.port}`;
   const headingClass = TECHNICAL_ALIAS_RE.test(host.alias) ? 'tech trunc' : 'trunc';
 
   return (
@@ -511,8 +511,7 @@ export function HostDetailView({
         <div className="grow">
           <h1 className={headingClass}>{host.alias}</h1>
           <p>
-            {osTitle} · {host.user}@{host.ip}
-            {portSuffix}
+            {osTitle} · {formatHostEndpoint(host)}
           </p>
         </div>
         <div className="acts">

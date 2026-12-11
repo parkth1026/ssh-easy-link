@@ -10,6 +10,9 @@ import (
 
 func main() {
 	args := os.Args[1:]
+	if askpassURL := os.Getenv(engine.AskpassURLEnv); askpassURL != "" {
+		os.Exit(engine.RunAskpassHelper(askpassURL, os.Getenv(engine.AskpassTokenEnv), args, os.Stdout))
+	}
 	if len(args) == 1 && args[0] == engine.InternalClipboardFinal {
 		os.Exit(engine.RunClipboardWorker(os.Stdin))
 	}

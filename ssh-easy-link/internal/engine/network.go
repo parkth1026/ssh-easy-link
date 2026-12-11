@@ -2,6 +2,7 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -70,12 +71,25 @@ type reach struct {
 	detail string
 }
 
-// tcp checks TCP reachability only; never evidence of SSH authentication.
-func tcp(ip string, port int, timeout time.Duration) reach {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
+func dialHost(ip string) string {
+	if override := os.Getenv("SSH_EASY_LINK_TEST_DIAL_HOST"); override != "" {
+		return override
+	}
+	return ip
+}
+
+func tcpContext(ctx context.Context, ip string, port int, timeout time.Duration) reach {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	d := net.Dialer{Timeout: timeout}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(dialHost(ip), strconv.Itoa(port)))
 	if err == nil {
 		conn.Close()
 		return reach{true, "TCP 已连通；尚未证明 SSH 认证成功。"}
+	}
+	if errors.Is(err, context.Canceled) {
+		return reach{false, "已取消。"}
 	}
 	var ne net.Error
 	if errors.As(err, &ne) && ne.Timeout() {
@@ -88,6 +102,10 @@ func tcp(ip string, port int, timeout time.Duration) reach {
 		}
 	}
 	return reach{false, err.Error()}
+}
+
+func tcp(ip string, port int, timeout time.Duration) reach {
+	return tcpContext(context.Background(), ip, port, timeout)
 }
 
 const tcpTimeout = 4 * time.Second

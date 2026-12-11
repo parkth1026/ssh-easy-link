@@ -148,6 +148,10 @@ func TestTokenAuthRequiredBeforeTouchingAdapter(t *testing.T) {
 		{http.MethodPost, "/api/me/folder"},
 		{http.MethodPost, "/api/session"},
 		{http.MethodGet, "/api/session/watch?id=tab-1"},
+		{http.MethodGet, "/api/pair/bootstrap?os=windows&port=22"},
+		{http.MethodGet, "/api/pair/ready?ip=192.0.2.20&port=22"},
+		{http.MethodPost, "/api/pair/link"},
+		{http.MethodPost, "/api/pair/cancel"},
 	}
 
 	for _, rt := range routes {
@@ -284,11 +288,16 @@ func TestRouteValidationAndEscapedPathForwarding(t *testing.T) {
 	}{
 		{http.MethodPost, encodedPath, map[string]any{"newAlias": "ok"}, http.StatusBadRequest},
 		{http.MethodPost, encodedPath, map[string]any{"newAlias": "ok", "extra": 1, "apply": false}, http.StatusBadRequest},
-		{http.MethodPost, "/api/hosts/office/repair", map[string]any{"apply": true}, http.StatusConflict},
+		{http.MethodPost, "/api/hosts/office/repair", map[string]any{"apply": true}, http.StatusBadRequest},
+		{http.MethodPost, "/api/hosts/office/repair", map[string]any{"apply": false, "password": "secret"}, http.StatusBadRequest},
 		{http.MethodPost, "/api/clipboard", map[string]any{"text": "x", "purpose": "bootstrap"}, http.StatusBadRequest},
+		{http.MethodPost, "/api/clipboard", map[string]any{"os": "macos", "port": 22, "purpose": "bootstrap"}, http.StatusBadRequest},
 		{http.MethodPost, "/api/hosts/bad%2Falias/test", map[string]any{}, http.StatusBadRequest},
 		{http.MethodPost, "/api/hosts/office/test", "[]", http.StatusBadRequest},
-		{http.MethodPost, "/api/pair/link", map[string]any{}, http.StatusNotFound},
+		{http.MethodPost, "/api/pair/link", map[string]any{}, http.StatusBadRequest},
+		{http.MethodGet, "/api/pair/bootstrap?os=unknown&port=22", nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/pair/ready?ip=&port=22", nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/pair/ready?ip=192.0.2.20&port=70000", nil, http.StatusBadRequest},
 	}
 	for _, tc := range badCases {
 		r, _ := apiCall(t, baseURL, tc.method, tc.path, srv.Token(), tc.body, nil)
@@ -606,5 +615,81 @@ func TestDefaultAdapterBuildTagIsolationAndE2ECallback(t *testing.T) {
 		if count != 0 || !strings.Contains(string(raw), `"hosts": []`) {
 			t.Fatalf("production build must ignore SSH_EASY_LINK_E2E_URL: count=%d body=%s", count, string(raw))
 		}
+	}
+}
+
+func TestM3PairingAndBootstrapRoutesForwardToAdapter(t *testing.T) {
+	srv, rec, _ := startTestServer(t, nil)
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+	tok := srv.Token()
+
+	r1, _ := apiCall(t, baseURL, http.MethodGet, "/api/pair/bootstrap?os=windows&port=2222", tok, nil, nil)
+	if r1.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/pair/bootstrap status=%d", r1.StatusCode)
+	}
+
+	r2, _ := apiCall(t, baseURL, http.MethodGet, "/api/pair/ready?ip=192.0.2.20&port=2222", tok, nil, nil)
+	if r2.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/pair/ready status=%d", r2.StatusCode)
+	}
+
+	r3, _ := apiCall(t, baseURL, http.MethodPost, "/api/clipboard", tok, map[string]any{
+		"purpose": "bootstrap",
+		"os":      "linux",
+		"port":    22,
+	}, nil)
+	if r3.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/clipboard bootstrap status=%d", r3.StatusCode)
+	}
+
+	fp := "SHA256:q3Vb8w1mK0x9Yt2Lr7cZpN4eHs6aFjD5uGi8oQwE1kU"
+	r4, _ := apiCall(t, baseURL, http.MethodPost, "/api/pair/link", tok, map[string]any{
+		"ip":          "192.0.2.20",
+		"port":        22,
+		"user":        "Administrator",
+		"alias":       "办公室新电脑",
+		"os":          "windows",
+		"fingerprint": fp,
+		"password":    "OneTimePw_123",
+	}, nil)
+	if r4.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/pair/link status=%d", r4.StatusCode)
+	}
+
+	r5, _ := apiCall(t, baseURL, http.MethodPost, "/api/pair/cancel", tok, map[string]any{}, nil)
+	if r5.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/pair/cancel status=%d", r5.StatusCode)
+	}
+
+	r6, _ := apiCall(t, baseURL, http.MethodPost, "/api/hosts/office/repair", tok, map[string]any{
+		"apply":    true,
+		"password": "OneTimePw_123",
+	}, nil)
+	if r6.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/hosts/office/repair apply=true status=%d", r6.StatusCode)
+	}
+
+	calls := rec.snapshot()
+	if len(calls) != 6 {
+		t.Fatalf("calls = %d, want 6", len(calls))
+	}
+	if calls[0].Op != OpGetBootstrap || calls[0].Body["os"] != "windows" || calls[0].Body["port"] != 2222 {
+		t.Fatalf("call[0] = %+v", calls[0])
+	}
+	if calls[1].Op != OpProbeReady || calls[1].Body["ip"] != "192.0.2.20" || calls[1].Body["port"] != 2222 {
+		t.Fatalf("call[1] = %+v", calls[1])
+	}
+	if calls[2].Op != OpWriteClipboard || calls[2].Purpose != "bootstrap" || calls[2].Text != nil || calls[2].Formats != nil {
+		t.Fatalf("call[2] = %+v", calls[2])
+	}
+	if calls[3].Op != OpPairLink || calls[3].Body["alias"] != "办公室新电脑" || calls[3].Body["fingerprint"] != fp {
+		t.Fatalf("call[3] = %+v", calls[3])
+	}
+	if calls[4].Op != OpPairCancel {
+		t.Fatalf("call[4] = %+v", calls[4])
+	}
+	if calls[5].Op != OpChangeHost || calls[5].Action != "repair" || calls[5].Alias != "office" {
+		t.Fatalf("call[5] = %+v", calls[5])
 	}
 }

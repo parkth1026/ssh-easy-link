@@ -25,6 +25,8 @@ var (
 	procCloseClipboard           = user32.NewProc("CloseClipboard")
 	procEmptyClipboard           = user32.NewProc("EmptyClipboard")
 	procSetClipboardData         = user32.NewProc("SetClipboardData")
+	procGetOpenClipboardWindow   = user32.NewProc("GetOpenClipboardWindow")
+	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 
 	procGlobalAlloc   = kernel32.NewProc("GlobalAlloc")
 	procGlobalLock    = kernel32.NewProc("GlobalLock")
@@ -117,20 +119,42 @@ func (win32Clipboard) Set(format uint32, memory uintptr) bool {
 func (win32Clipboard) Close() {
 	_, _, _ = procCloseClipboard.Call()
 }
+func (win32Clipboard) OwnerProcessName() string {
+	hwnd, _, _ := procGetOpenClipboardWindow.Call()
+	if hwnd == 0 {
+		return ""
+	}
+	var pid uint32
+	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	hProc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil || hProc == 0 {
+		return ""
+	}
+	defer windows.CloseHandle(hProc)
+	buf := make([]uint16, windows.MAX_PATH*4)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(hProc, 0, &buf[0], &size); err != nil || size == 0 {
+		return ""
+	}
+	return filepath.Base(windows.UTF16ToString(buf[:size]))
+}
 
 func newClipboardNative() (ClipboardNative, error) {
 	return win32Clipboard{}, nil
 }
 
 // Win32 HWND ownership and OpenClipboard/CloseClipboard affinity are per OS thread.
-func writeClipboardOnOSThread(text string, makeNative func() (ClipboardNative, error)) bool {
+func writeClipboardFormatsOnOSThread(text string, formats []string, makeNative func() (ClipboardNative, error)) (bool, bool, string) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	native, err := makeNative()
 	if err != nil || native == nil {
-		return false
+		return false, false, ""
 	}
-	return WriteFinalToNative(text, native, time.Sleep)
+	return WriteClipboardToNative(text, formats, native, time.Sleep)
 }
 
 // cmd.exe does not understand Go EscapeArg's backslash-escaped quotes; pass a raw /d /s /k command line and

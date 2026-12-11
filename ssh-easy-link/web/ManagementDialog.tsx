@@ -5,9 +5,12 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MutableRefObject,
+  type RefObject,
 } from 'react';
 import { ApiError, type ApiClient } from './api';
 import { DialogModalShell, type DialogDraft, type FieldKey } from './DialogFields';
+import { parsePortToken } from './pairHelpers';
 import type {
   ActiveModal,
   ApiErrorEnvelope,
@@ -114,11 +117,8 @@ function buildEditParams(
   portText: string,
   user: string,
 ): { body: Record<string, unknown> | null; portInvalid: boolean } {
-  const numeric =
-    /^\d+$/.test(portText) && Number.isSafeInteger(Number(portText))
-      ? Number(portText)
-      : NaN;
-  if (!Number.isInteger(numeric) || numeric < 1 || numeric > 65535) {
+  const numeric = parsePortToken(portText);
+  if (numeric === null) {
     return { body: null, portInvalid: true };
   }
   return { body: { ip, port: numeric, user }, portInvalid: false };
@@ -196,88 +196,91 @@ async function copyFreshFingerprint(
   }
 }
 
-export interface ManagementDialogProps {
-  modal: ActiveModal;
-  apiClient: ApiClient;
-  onClose: () => void;
-  onNotify: (message: string, options?: { error?: boolean }) => void;
-  onApplied: (result: {
-    action: ManagementAction;
-    alias: string;
-    newAlias?: string;
-  }) => Promise<void>;
-  onError: (error: unknown) => void;
+function buildApplyPayload(
+  action: ManagementAction,
+  reviewedBody: Record<string, unknown>,
+  repairPassword: string,
+): Record<string, unknown> {
+  if (action === 'repair') {
+    return { ...reviewedBody, password: repairPassword, apply: true };
+  }
+  return { ...reviewedBody, apply: true };
 }
 
-export function ManagementDialog({
-  modal,
+type ApplyAttemptOutcome =
+  | { kind: 'aborted' }
+  | { kind: 'report_failure'; message: string }
+  | { kind: 'success'; newAlias?: string }
+  | { kind: 'api_error'; error: unknown };
+
+async function executeDialogApplyAttempt({
   apiClient,
-  onClose,
-  onNotify,
-  onApplied,
-  onError,
-}: ManagementDialogProps) {
-  const { host, action } = modal;
-  const config = DIALOG_LABELS[action];
-  const headingText = typeof config.title === 'function' ? config.title(host) : config.title;
-  const destructive = action === 'retrust' || action === 'remove';
+  alias,
+  action,
+  snapshotBody,
+  repairPassword,
+  signal,
+}: {
+  apiClient: ApiClient;
+  alias: string;
+  action: ManagementAction;
+  snapshotBody: Record<string, unknown>;
+  repairPassword: string;
+  signal: AbortSignal;
+}): Promise<ApplyAttemptOutcome> {
+  try {
+    const applyBody = buildApplyPayload(action, snapshotBody, repairPassword);
+    const result = await apiClient.changeHost(alias, action, applyBody, signal);
+    if (signal.aborted) {
+      return { kind: 'aborted' };
+    }
+    const failure = interpretApplyReport(result);
+    if (failure !== null) {
+      return { kind: 'report_failure', message: failure };
+    }
+    const newAlias =
+      typeof snapshotBody.newAlias === 'string' ? snapshotBody.newAlias : undefined;
+    return { kind: 'success', newAlias };
+  } catch (error) {
+    if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      return { kind: 'aborted' };
+    }
+    return { kind: 'api_error', error };
+  }
+}
 
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const firstInputRef = useRef<HTMLInputElement | null>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-  const generationRef = useRef(0);
-  const closedRef = useRef(false);
-  const cleanupClosingRef = useRef(false);
-  const planAbortRef = useRef<AbortController | null>(null);
-
-  const [draft, setDraft] = useState<DialogDraft>(() => ({
-    newAlias: host.alias,
-    ip: host.ip,
-    portText: String(host.port),
-    user: host.user,
-    revokeRemote: true,
-    trustChecked: false,
-    showPassword: false,
-  }));
-  const [fingerprints, setFingerprints] = useState<HostFingerprints | null>(null);
-  const [planning, setPlanning] = useState(false);
-  const [planRows, setPlanRows] = useState<ReportRow[]>([]);
-  const [needsAdmin, setNeedsAdmin] = useState(false);
-  const [reviewed, setReviewed] = useState<ReviewedPlan | null>(null);
-  const [applying, setApplying] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
-  const [generalError, setGeneralError] = useState('');
-
-  const patchDraft = useCallback((patch: Partial<DialogDraft>) => {
-    setDraft(prev => ({ ...prev, ...patch }));
-  }, []);
-
-  const abortPlan = useCallback(() => {
-    planAbortRef.current?.abort();
-    planAbortRef.current = null;
-  }, []);
-
-  const closeModal = useCallback(() => {
-    if (closedRef.current) return;
-    closedRef.current = true;
-    generationRef.current += 1;
-    abortPlan();
-    if (dialogRef.current?.open) dialogRef.current.close();
-    onClose();
-  }, [abortPlan, onClose]);
-
-  const applyApiError = useCallback(
-    (error: unknown) => {
-      const parsed = parseDialogApiError(action, error);
-      if (!parsed) return;
-      setFieldErrors(parsed.fieldErrors);
-      setGeneralError(parsed.generalError);
-      if (parsed.reportUnhandled) onError(error);
-    },
-    [action, onError],
-  );
-
-  const runPlan = useCallback(
+function useDialogPlanRunner({
+  action,
+  alias,
+  apiClient,
+  closedRef,
+  generationRef,
+  planAbortRef,
+  abortPlan,
+  applyApiError,
+  setReviewed,
+  setPlanRows,
+  setNeedsAdmin,
+  setFieldErrors,
+  setGeneralError,
+  setPlanning,
+}: {
+  action: ManagementAction;
+  alias: string;
+  apiClient: ApiClient;
+  closedRef: MutableRefObject<boolean>;
+  generationRef: MutableRefObject<number>;
+  planAbortRef: MutableRefObject<AbortController | null>;
+  abortPlan: () => void;
+  applyApiError: (error: unknown) => void;
+  setReviewed: (next: ReviewedPlan | null) => void;
+  setPlanRows: (next: ReportRow[]) => void;
+  setNeedsAdmin: (next: boolean) => void;
+  setFieldErrors: (next: Partial<Record<FieldKey, string>>) => void;
+  setGeneralError: (next: string) => void;
+  setPlanning: (next: boolean) => void;
+}) {
+  return useCallback(
     async (body: Record<string, unknown> | null, portInvalid?: boolean) => {
       abortPlan();
       const version = ++generationRef.current;
@@ -293,7 +296,7 @@ export function ManagementDialog({
       setPlanning(true);
       try {
         const report = await apiClient.changeHost(
-          host.alias,
+          alias,
           action,
           { ...body, apply: false },
           controller.signal,
@@ -329,9 +332,48 @@ export function ManagementDialog({
         }
       }
     },
-    [abortPlan, action, apiClient, applyApiError, host.alias],
+    [
+      abortPlan,
+      action,
+      alias,
+      apiClient,
+      applyApiError,
+      closedRef,
+      generationRef,
+      planAbortRef,
+      setFieldErrors,
+      setGeneralError,
+      setNeedsAdmin,
+      setPlanRows,
+      setPlanning,
+      setReviewed,
+    ],
   );
+}
 
+function useDialogLifecycleEffects({
+  action,
+  dialogRef,
+  firstInputRef,
+  cancelBtnRef,
+  closedRef,
+  cleanupClosingRef,
+  generationRef,
+  abortRequests,
+  applying,
+  focusInputNonce,
+}: {
+  action: ManagementAction;
+  dialogRef: RefObject<HTMLDialogElement | null>;
+  firstInputRef: RefObject<HTMLInputElement | null>;
+  cancelBtnRef: RefObject<HTMLButtonElement | null>;
+  closedRef: MutableRefObject<boolean>;
+  cleanupClosingRef: MutableRefObject<boolean>;
+  generationRef: MutableRefObject<number>;
+  abortRequests: () => void;
+  applying: boolean;
+  focusInputNonce: number;
+}): void {
   useLayoutEffect(() => {
     closedRef.current = false;
     const dialog = dialogRef.current;
@@ -342,14 +384,51 @@ export function ManagementDialog({
     return () => {
       closedRef.current = true;
       generationRef.current += 1;
-      abortPlan();
+      abortRequests();
       if (dialog.open) {
         cleanupClosingRef.current = true;
         dialog.close();
       }
     };
-  }, [abortPlan, action]);
+  }, [
+    abortRequests,
+    action,
+    cancelBtnRef,
+    cleanupClosingRef,
+    closedRef,
+    dialogRef,
+    firstInputRef,
+    generationRef,
+  ]);
 
+  useLayoutEffect(() => {
+    if (focusInputNonce > 0 && !applying) {
+      firstInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [applying, firstInputRef, focusInputNonce]);
+}
+
+function useInitialDialogPlan({
+  action,
+  host,
+  apiClient,
+  closedRef,
+  setFingerprints,
+  setGeneralError,
+  runPlan,
+  abortPlan,
+  applyApiError,
+}: {
+  action: ManagementAction;
+  host: HostItem;
+  apiClient: ApiClient;
+  closedRef: MutableRefObject<boolean>;
+  setFingerprints: (next: HostFingerprints | null) => void;
+  setGeneralError: (next: string) => void;
+  runPlan: (body: Record<string, unknown> | null, portInvalid?: boolean) => Promise<void>;
+  abortPlan: () => void;
+  applyApiError: (error: unknown) => void;
+}): void {
   useEffect(() => {
     if (action === 'retrust') {
       let active = true;
@@ -386,14 +465,153 @@ export function ManagementDialog({
     );
     void runPlan(initial.body, initial.portInvalid);
     return () => abortPlan();
-  }, [abortPlan, action, apiClient, applyApiError, host, runPlan]);
+  }, [abortPlan, action, apiClient, applyApiError, closedRef, host, runPlan, setFingerprints, setGeneralError]);
+}
+
+export interface ManagementDialogProps {
+  modal: ActiveModal;
+  apiClient: ApiClient;
+  onClose: () => void;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
+  onApplied: (result: {
+    action: ManagementAction;
+    alias: string;
+    newAlias?: string;
+  }) => Promise<void>;
+  onError: (error: unknown) => void;
+}
+
+export function ManagementDialog({
+  modal,
+  apiClient,
+  onClose,
+  onNotify,
+  onApplied,
+  onError,
+}: ManagementDialogProps) {
+  const { host, action } = modal;
+  const config = DIALOG_LABELS[action];
+  const headingText = typeof config.title === 'function' ? config.title(host) : config.title;
+  const destructive = action === 'retrust' || action === 'remove';
+
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const firstInputRef = useRef<HTMLInputElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const generationRef = useRef(0);
+  const closedRef = useRef(false);
+  const cleanupClosingRef = useRef(false);
+  const planAbortRef = useRef<AbortController | null>(null);
+  const applyAbortRef = useRef<AbortController | null>(null);
+
+  const [draft, setDraft] = useState<DialogDraft>(() => ({
+    newAlias: host.alias,
+    ip: host.ip,
+    portText: String(host.port),
+    user: host.user,
+    revokeRemote: true,
+    trustChecked: false,
+    showPassword: false,
+    repairPassword: '',
+  }));
+  const [fingerprints, setFingerprints] = useState<HostFingerprints | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [planRows, setPlanRows] = useState<ReportRow[]>([]);
+  const [needsAdmin, setNeedsAdmin] = useState(false);
+  const [reviewed, setReviewed] = useState<ReviewedPlan | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [generalError, setGeneralError] = useState('');
+  const [focusInputNonce, setFocusInputNonce] = useState(0);
+
+  const patchDraft = useCallback((patch: Partial<DialogDraft>) => {
+    setDraft(prev => ({ ...prev, ...patch }));
+  }, []);
+
+  const abortPlan = useCallback(() => {
+    planAbortRef.current?.abort();
+    planAbortRef.current = null;
+  }, []);
+
+  const abortRequests = useCallback(() => {
+    abortPlan();
+    const activeApply = applyAbortRef.current;
+    applyAbortRef.current = null;
+    if (activeApply) {
+      activeApply.abort();
+      if (action === 'repair') {
+        void apiClient.pairCancel().catch(() => {});
+      }
+    }
+  }, [abortPlan, action, apiClient]);
+
+  const closeModal = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    generationRef.current += 1;
+    abortRequests();
+    if (dialogRef.current?.open) dialogRef.current.close();
+    onClose();
+  }, [abortRequests, onClose]);
+
+  const applyApiError = useCallback(
+    (error: unknown) => {
+      const parsed = parseDialogApiError(action, error);
+      if (!parsed) return;
+      setFieldErrors(parsed.fieldErrors);
+      setGeneralError(parsed.generalError);
+      if (parsed.reportUnhandled) onError(error);
+    },
+    [action, onError],
+  );
+
+  const runPlan = useDialogPlanRunner({
+    action,
+    alias: host.alias,
+    apiClient,
+    closedRef,
+    generationRef,
+    planAbortRef,
+    abortPlan,
+    applyApiError,
+    setReviewed,
+    setPlanRows,
+    setNeedsAdmin,
+    setFieldErrors,
+    setGeneralError,
+    setPlanning,
+  });
+
+  useDialogLifecycleEffects({
+    action,
+    dialogRef,
+    firstInputRef,
+    cancelBtnRef,
+    closedRef,
+    cleanupClosingRef,
+    generationRef,
+    abortRequests,
+    applying,
+    focusInputNonce,
+  });
+
+  useInitialDialogPlan({
+    action,
+    host,
+    apiClient,
+    closedRef,
+    setFingerprints,
+    setGeneralError,
+    runPlan,
+    abortPlan,
+    applyApiError,
+  });
 
   const confirmDisabled =
     applying ||
     !reviewed ||
     reviewed.version !== generationRef.current ||
     (action === 'retrust' && !draft.trustChecked) ||
-    action === 'repair';
+    (action === 'repair' && draft.repairPassword.length === 0);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -410,33 +628,50 @@ export function ManagementDialog({
     }
 
     const snapshot = reviewed;
+    const controller = new AbortController();
+    applyAbortRef.current?.abort();
+    applyAbortRef.current = controller;
     setApplying(true);
-    try {
-      const result = await apiClient.changeHost(host.alias, action, {
-        ...snapshot.body,
-        apply: true,
-      });
-      if (closedRef.current || snapshot.version !== generationRef.current) return;
-      const failure = interpretApplyReport(result);
-      if (failure !== null) {
-        setReviewed(null);
-        setGeneralError(failure);
-        return;
-      }
-
-      const targetNewAlias =
-        typeof snapshot.body.newAlias === 'string' ? snapshot.body.newAlias : undefined;
-      closeModal();
-      onNotify('改动已完成');
-      await onApplied({ action, alias: host.alias, newAlias: targetNewAlias }).catch(onError);
-    } catch (error) {
-      if (!closedRef.current && snapshot.version === generationRef.current) {
-        setReviewed(null);
-        applyApiError(error);
-      }
-    } finally {
-      if (!closedRef.current) setApplying(false);
+    const outcome = await executeDialogApplyAttempt({
+      apiClient,
+      alias: host.alias,
+      action,
+      snapshotBody: snapshot.body,
+      repairPassword: draft.repairPassword,
+      signal: controller.signal,
+    });
+    if (applyAbortRef.current === controller) {
+      applyAbortRef.current = null;
     }
+    if (!closedRef.current) setApplying(false);
+    if (outcome.kind === 'aborted' || closedRef.current || snapshot.version !== generationRef.current) {
+      return;
+    }
+    if (outcome.kind === 'report_failure') {
+      if (action === 'repair') {
+        patchDraft({ repairPassword: '' });
+        setGeneralError(outcome.message);
+        setFocusInputNonce(prev => prev + 1);
+      } else {
+        setReviewed(null);
+        setGeneralError(outcome.message);
+      }
+      return;
+    }
+    if (outcome.kind === 'api_error') {
+      if (action === 'repair') {
+        patchDraft({ repairPassword: '' });
+        setFocusInputNonce(prev => prev + 1);
+      } else {
+        setReviewed(null);
+      }
+      applyApiError(outcome.error);
+      return;
+    }
+
+    closeModal();
+    onNotify('改动已完成');
+    await onApplied({ action, alias: host.alias, newAlias: outcome.newAlias }).catch(onError);
   }
 
   return (
@@ -470,7 +705,7 @@ export function ManagementDialog({
         if (closedRef.current || dialogRef.current?.open) return;
         closedRef.current = true;
         generationRef.current += 1;
-        abortPlan();
+        abortRequests();
         onClose();
       }}
       onSubmit={event => void handleSubmit(event)}
@@ -493,6 +728,7 @@ export function ManagementDialog({
           applyApiError,
         )
       }
+      onRepairPasswordChange={repairPassword => patchDraft({ repairPassword })}
       onTogglePassword={() => patchDraft({ showPassword: !draft.showPassword })}
       onTrustChange={trustChecked => patchDraft({ trustChecked })}
       onRevokeChange={revokeRemote => {

@@ -1,12 +1,16 @@
 import type {
   ActionAck,
   ApiErrorEnvelope,
+  BootstrapInfo,
   EngineReport,
   HostFingerprints,
   HostItem,
   LocalIdentity,
   LocalPublicKey,
   ManagementAction,
+  PairLinkPayload,
+  PairOS,
+  ProbeReadyResponse,
   QuickCheckResult,
 } from './types';
 
@@ -62,6 +66,11 @@ export interface ApiClient {
   openTerminal(alias: string): Promise<ActionAck>;
   openFolder(): Promise<ActionAck>;
   writeClipboard(text: string): Promise<ActionAck>;
+  writeBootstrapClipboard(os: PairOS, port: number): Promise<ActionAck>;
+  getBootstrap(os: PairOS, port: number, signal?: AbortSignal): Promise<BootstrapInfo>;
+  probeReady(ip: string, port: number, signal?: AbortSignal): Promise<ProbeReadyResponse>;
+  pairLink(payload: PairLinkPayload, signal?: AbortSignal): Promise<EngineReport>;
+  pairCancel(): Promise<{ cancelled: boolean }>;
   changeHost(
     alias: string,
     action: ManagementAction,
@@ -225,6 +234,20 @@ export function createApiClient(
     openTerminal: alias => post<ActionAck>(hostActionPath(alias, 'terminal')),
     openFolder: () => post<ActionAck>('/api/me/folder'),
     writeClipboard: text => post<ActionAck>('/api/clipboard', { text, purpose: 'final' }),
+    writeBootstrapClipboard: (os, port) =>
+      post<ActionAck>('/api/clipboard', { purpose: 'bootstrap', os, port }),
+    getBootstrap: (os, port, signal) =>
+      request<BootstrapInfo>(
+        `/api/pair/bootstrap?os=${encodeURIComponent(os)}&port=${encodeURIComponent(String(port))}`,
+        { signal },
+      ),
+    probeReady: (ip, port, signal) =>
+      request<ProbeReadyResponse>(
+        `/api/pair/ready?ip=${encodeURIComponent(ip)}&port=${encodeURIComponent(String(port))}`,
+        { signal },
+      ),
+    pairLink: (payload, signal) => post<EngineReport>('/api/pair/link', payload, signal),
+    pairCancel: () => post<{ cancelled: boolean }>('/api/pair/cancel', {}),
     changeHost: (alias, action, body, signal) =>
       post<EngineReport>(hostActionPath(alias, action), body, signal),
   };
