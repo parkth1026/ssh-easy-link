@@ -28,6 +28,32 @@ var (
 	homePrefix      = regexp.MustCompile(`^~([\\/]|$)`)
 )
 
+var lastTestsMu sync.Mutex
+
+func loadLastTests(p Paths) map[string]*LastTest {
+	lastTestsMu.Lock()
+	defer lastTestsMu.Unlock()
+	return loadTests(p)
+}
+
+func recordLastTest(p Paths, alias string, r *Report) {
+	lastTestsMu.Lock()
+	defer lastTestsMu.Unlock()
+	recordTest(p, alias, r)
+}
+
+func moveLastTest(p Paths, from, to string) {
+	lastTestsMu.Lock()
+	defer lastTestsMu.Unlock()
+	moveTest(p, from, to)
+}
+
+func forgetLastTest(p Paths, alias string) {
+	lastTestsMu.Lock()
+	defer lastTestsMu.Unlock()
+	forgetTest(p, alias)
+}
+
 // HostsPayload is what `connect list` prints (and the web API returns).
 type HostsPayload struct {
 	Hosts   []PublicHost `json:"hosts"`
@@ -342,7 +368,7 @@ func (e *Engine) list(o *Options) error {
 	if err != nil {
 		return err
 	}
-	hosts, tests := listHosts(text, e.where()), loadTests(e.paths)
+	hosts, tests := listHosts(text, e.where()), loadLastTests(e.paths)
 	payload := HostsPayload{Hosts: make([]PublicHost, len(hosts))}
 	for i, h := range hosts {
 		payload.Hosts[i] = PublicHost{h.Alias, h.IP, h.Port, h.User, h.OS, h.Managed, tests[strings.ToLower(h.Alias)]}
@@ -421,7 +447,7 @@ func (e *Engine) testAlias(o *Options) error {
 	}
 	r, alias := e.Report, entry.Alias
 	r.Meta.Set("Alias", alias)
-	defer recordTest(e.paths, alias, r)
+	defer recordLastTest(e.paths, alias, r)
 	g, err := e.ssh([]string{"-G", "-F", e.paths.Config(), alias}, 20*time.Second)
 	if err != nil {
 		return err
@@ -550,7 +576,7 @@ func (e *Engine) rename(o *Options) error {
 	}); err != nil {
 		return err
 	}
-	moveTest(e.paths, entry.Alias, name)
+	moveLastTest(e.paths, entry.Alias, name)
 	e.Report.Meta.Set("Alias", name)
 	e.Report.Add("改名", "PASS", fmt.Sprintf("%s → %s；之后用 ssh %s 连接。", entry.Alias, name, name), "")
 	return nil
@@ -623,7 +649,7 @@ func (e *Engine) edit(o *Options) error {
 	}); err != nil {
 		return err
 	}
-	forgetTest(e.paths, entry.Alias)
+	forgetLastTest(e.paths, entry.Alias)
 	r.Meta.Set("Alias", entry.Alias)
 	r.Add("修改连接", "PASS", fmt.Sprintf("%s → %s@%s:%d；建议再运行 connect test --alias %s。", entry.Alias, t.User, t.Ip, t.Port, entry.Alias), "")
 	return nil
@@ -690,7 +716,7 @@ func (e *Engine) retrust(o *Options) error {
 	}); err != nil {
 		return err
 	}
-	forgetTest(e.paths, entry.Alias)
+	forgetLastTest(e.paths, entry.Alias)
 	r.Meta.Set("Alias", entry.Alias)
 	r.Add("主机指纹", "PASS", fmt.Sprintf("%s 改为信任 %s；旧指纹已删除。", t.HostID(), fp), "")
 	return nil
@@ -709,7 +735,7 @@ func (e *Engine) repair(o *Options) error {
 	}
 	t.HostKeys = trustedKeys(known, t.HostID())
 	r.Meta.Set("Alias", entry.Alias)
-	defer recordTest(e.paths, entry.Alias, r)
+	defer recordLastTest(e.paths, entry.Alias, r)
 	pub, err := e.ensureKey(key)
 	if err != nil {
 		return err
@@ -822,7 +848,7 @@ func (e *Engine) remove(o *Options) error {
 	}); err != nil {
 		return err
 	}
-	forgetTest(e.paths, entry.Alias)
+	forgetLastTest(e.paths, entry.Alias)
 	kept := ""
 	if keepKnown {
 		kept = "；" + hostID + " 的主机指纹还有别的连接在用，已保留"

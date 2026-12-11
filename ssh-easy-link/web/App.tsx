@@ -1,0 +1,888 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
+import { ApiError, createApiClient, extractHashToken, type ApiClient } from './api';
+import { deriveFullTestOutcome } from './checks';
+import { HostDetailView } from './HostDetailView';
+import { HostListView } from './HostListView';
+import { ManagementDialog } from './ManagementDialog';
+import {
+  DisconnectedCard,
+  ErrorBanner,
+  PlaceholderView,
+  Sidebar,
+  ToastRegion,
+} from './ShellViews';
+import type {
+  ActiveModal,
+  AppErrorBanner,
+  EngineReport,
+  HostDisplayStatus,
+  HostFingerprints,
+  HostItem,
+  LocalIdentity,
+  LocalPublicKey,
+  ManagementAction,
+  QuickCheckResult,
+  ThemeMode,
+  ToastItem,
+  ViewState,
+} from './types';
+
+function omitRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) {
+    return record;
+  }
+  const copy = { ...record };
+  delete copy[key];
+  return copy;
+}
+
+function buildErrorBanner(error: unknown): AppErrorBanner {
+  const apiErr = error instanceof ApiError ? error : null;
+  const message =
+    apiErr?.body?.error?.message ??
+    (error instanceof Error ? error.message : '操作失败，请重试。');
+  const detail = apiErr?.body ? JSON.stringify(apiErr.body, null, 2) : message;
+  return { message, detail };
+}
+
+function useThemeDocumentSync(theme: ThemeMode): void {
+  useLayoutEffect(() => {
+    const rootEl = document.documentElement;
+    if (theme) {
+      rootEl.dataset.theme = theme;
+    } else {
+      delete rootEl.dataset.theme;
+    }
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) {
+      meta.setAttribute('content', theme || 'light dark');
+    }
+  }, [theme]);
+}
+
+function useFeedbackState(isDisconnected: () => boolean) {
+  const [errorBanner, setErrorBanner] = useState<AppErrorBanner | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [liveText, setLiveText] = useState('');
+  const toastIdRef = useRef(0);
+
+  const notify = useCallback(
+    (message: string, options: { error?: boolean } = {}) => {
+      if (isDisconnected()) return;
+      const nextToast: ToastItem = {
+        id: ++toastIdRef.current,
+        message,
+        error: options.error === true,
+      };
+      setToasts(prev => [...prev.slice(-2), nextToast]);
+      setLiveText(message);
+    },
+    [isDisconnected],
+  );
+
+  const handleError = useCallback(
+    (error: unknown) => {
+      if (isDisconnected()) return;
+      if (error instanceof ApiError && error.disconnected) return;
+      const banner = buildErrorBanner(error);
+      setErrorBanner(banner);
+      notify(banner.message, { error: true });
+    },
+    [isDisconnected, notify],
+  );
+
+  const clearFeedbackForDisconnect = useCallback(() => {
+    setToasts([]);
+    setLiveText('');
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts(prev => prev.filter(item => item.id !== id));
+  }, []);
+
+  return {
+    errorBanner,
+    setErrorBanner,
+    toasts,
+    liveText,
+    notify,
+    handleError,
+    clearFeedbackForDisconnect,
+    dismissToast,
+  };
+}
+
+function useHostDetailActions({
+  apiClient,
+  hostsRef,
+  publicKeyRef,
+  testingRef,
+  viewRef,
+  isDisconnected,
+  updateHosts,
+  updateView,
+  loadHostsOnly,
+  openList,
+  setPublicKey,
+  setCopiedKey,
+  setReports,
+  setResults,
+  setFingerprints,
+  setTestingAliases,
+  setErrorBanner,
+  notify,
+  handleError,
+}: {
+  apiClient: ApiClient;
+  hostsRef: MutableRefObject<HostItem[]>;
+  publicKeyRef: MutableRefObject<LocalPublicKey | null>;
+  testingRef: MutableRefObject<Set<string>>;
+  viewRef: MutableRefObject<ViewState>;
+  isDisconnected: () => boolean;
+  updateHosts: (next: HostItem[]) => void;
+  updateView: (next: ViewState) => void;
+  loadHostsOnly: () => Promise<HostItem[]>;
+  openList: (announce?: boolean) => Promise<void>;
+  setPublicKey: Dispatch<SetStateAction<LocalPublicKey | null>>;
+  setCopiedKey: Dispatch<SetStateAction<string>>;
+  setReports: Dispatch<SetStateAction<Record<string, EngineReport>>>;
+  setResults: Dispatch<SetStateAction<Record<string, QuickCheckResult>>>;
+  setFingerprints: Dispatch<SetStateAction<Record<string, HostFingerprints>>>;
+  setTestingAliases: Dispatch<SetStateAction<Record<string, boolean>>>;
+  setErrorBanner: Dispatch<SetStateAction<AppErrorBanner | null>>;
+  notify: (message: string, options?: { error?: boolean }) => void;
+  handleError: (error: unknown) => void;
+}) {
+  const copyText = useCallback(
+    async (text: string, key: string) => {
+      try {
+        const res = await apiClient.writeClipboard(text);
+        if (!res.ok) {
+          throw new Error(res.message ?? '剪贴板暂时不可用，请手动复制。');
+        }
+        setCopiedKey(key);
+        notify('已复制');
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [apiClient, handleError, notify, setCopiedKey],
+  );
+
+  const runFullTest = useCallback(
+    async (alias: string) => {
+      if (testingRef.current.has(alias)) return;
+      testingRef.current.add(alias);
+      setTestingAliases(prev => ({ ...prev, [alias]: true }));
+      setErrorBanner(null);
+      try {
+        const report = await apiClient.testHost(alias);
+        setReports(prev => ({ ...prev, [alias]: report }));
+        const outcome = deriveFullTestOutcome(alias, report, hostsRef.current);
+        updateHosts(outcome.nextHosts);
+        setResults(prev =>
+          outcome.quickResult
+            ? { ...prev, [alias]: outcome.quickResult }
+            : omitRecordKey(prev, alias),
+        );
+        if (outcome.failureMessage === null) {
+          notify('完整测试已完成。');
+        } else {
+          setErrorBanner({
+            message: outcome.failureMessage,
+            detail: JSON.stringify(report, null, 2),
+          });
+        }
+      } catch (error) {
+        handleError(error);
+      } finally {
+        testingRef.current.delete(alias);
+        setTestingAliases(prev => omitRecordKey(prev, alias));
+      }
+    },
+    [
+      apiClient,
+      handleError,
+      hostsRef,
+      notify,
+      setErrorBanner,
+      setReports,
+      setResults,
+      setTestingAliases,
+      testingRef,
+      updateHosts,
+    ],
+  );
+
+  const handleDialogApplied = useCallback(
+    async ({
+      action,
+      alias,
+      newAlias,
+    }: {
+      action: ManagementAction;
+      alias: string;
+      newAlias?: string;
+    }) => {
+      if (isDisconnected()) return;
+      if (action === 'remove' || viewRef.current.kind === 'list') {
+        await openList(false);
+        return;
+      }
+      const updatedHosts = await loadHostsOnly();
+      if (action === 'rename') {
+        setReports(prev => omitRecordKey(prev, alias));
+        setFingerprints(prev => omitRecordKey(prev, alias));
+        const target =
+          newAlias && updatedHosts.some(item => item.alias === newAlias) ? newAlias : alias;
+        updateView({ kind: 'detail', alias: target });
+      }
+      if (action === 'edit') {
+        await runFullTest(alias);
+      }
+    },
+    [
+      isDisconnected,
+      loadHostsOnly,
+      openList,
+      runFullTest,
+      setFingerprints,
+      setReports,
+      updateView,
+      viewRef,
+    ],
+  );
+
+  const handleCopyPublicKey = useCallback(async () => {
+    try {
+      let key = publicKeyRef.current;
+      if (!key?.publicKey) {
+        key = await apiClient.getPublicKey();
+        publicKeyRef.current = key;
+        setPublicKey(key);
+      }
+      if (!key.publicKey) {
+        throw new Error('还没有公钥。');
+      }
+      await copyText(key.publicKey, 'key');
+    } catch (error) {
+      handleError(error);
+    }
+  }, [apiClient, copyText, handleError, publicKeyRef, setPublicKey]);
+
+  const handleOpenTerminal = useCallback(
+    async (alias: string) => {
+      try {
+        const res = await apiClient.openTerminal(alias);
+        if (!res.ok) {
+          throw new Error(res.message ?? '无法打开终端。');
+        }
+        notify(`已打开终端，正在连「${alias}」`);
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [apiClient, handleError, notify],
+  );
+
+  const handleOpenFolder = useCallback(async () => {
+    try {
+      const res = await apiClient.openFolder();
+      if (!res.ok) {
+        throw new Error(res.message ?? '无法打开文件夹。');
+      }
+      notify('已打开 ~/.ssh 文件夹');
+    } catch (error) {
+      handleError(error);
+    }
+  }, [apiClient, handleError, notify]);
+
+  const handleFetchFingerprint = useCallback(
+    async (alias: string) => {
+      try {
+        const fp = await apiClient.getFingerprint(alias);
+        setFingerprints(prev => ({ ...prev, [alias]: fp }));
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [apiClient, handleError, setFingerprints],
+  );
+
+  return {
+    copyText,
+    runFullTest,
+    handleDialogApplied,
+    handleCopyPublicKey,
+    handleOpenTerminal,
+    handleOpenFolder,
+    handleFetchFingerprint,
+  };
+}
+
+function MainPageView({
+  view,
+  hosts,
+  results,
+  reports,
+  fingerprints,
+  testingAliases,
+  checking,
+  loading,
+  copiedKey,
+  publicKey,
+  errorBanner,
+  onRedetect,
+  onBackToList,
+  onCheckAll,
+  onOpenPair,
+  onOpenDetail,
+  onFullTest,
+  onOpenTerminal,
+  onCopyText,
+  onFetchFingerprint,
+  onOpenManagement,
+  onCopyPublicKey,
+  onOpenFolder,
+}: {
+  view: ViewState;
+  hosts: HostItem[];
+  results: Record<string, QuickCheckResult>;
+  reports: Record<string, EngineReport>;
+  fingerprints: Record<string, HostFingerprints>;
+  testingAliases: Record<string, boolean>;
+  checking: boolean;
+  loading: boolean;
+  copiedKey: string;
+  publicKey: LocalPublicKey | null;
+  errorBanner: ReactNode;
+  onRedetect: () => void;
+  onBackToList: () => void;
+  onCheckAll: () => void;
+  onOpenPair: () => void;
+  onOpenDetail: (alias: string) => void;
+  onFullTest: (alias: string) => void;
+  onOpenTerminal: (alias: string) => void;
+  onCopyText: (text: string, key: string) => void;
+  onFetchFingerprint: (alias: string) => void;
+  onOpenManagement: (action: ManagementAction, alias: string) => void;
+  onCopyPublicKey: () => void;
+  onOpenFolder: () => void;
+}) {
+  if (view.kind === 'disconnected') {
+    return <DisconnectedCard onRedetect={onRedetect} />;
+  }
+
+  const selectedHost =
+    view.kind === 'detail' ? hosts.find(item => item.alias === view.alias) : undefined;
+  if (selectedHost) {
+    const running = Boolean(testingAliases[selectedHost.alias]);
+    const status: HostDisplayStatus =
+      running || checking ? 'checking' : (results[selectedHost.alias]?.state ?? 'idle');
+    return (
+      <HostDetailView
+        host={selectedHost}
+        status={status}
+        running={running}
+        report={reports[selectedHost.alias]}
+        fingerprintRecord={fingerprints[selectedHost.alias]}
+        copiedKey={copiedKey}
+        errorBanner={errorBanner}
+        onBack={onBackToList}
+        onFullTest={() => onFullTest(selectedHost.alias)}
+        onOpenTerminal={() => onOpenTerminal(selectedHost.alias)}
+        onCopyText={onCopyText}
+        onFetchFingerprint={() => onFetchFingerprint(selectedHost.alias)}
+        onOpenManagement={action => onOpenManagement(action, selectedHost.alias)}
+      />
+    );
+  }
+
+  if (view.kind === 'in' || view.kind === 'backups' || view.kind === 'pair') {
+    return <PlaceholderView kind={view.kind} onBack={onBackToList} />;
+  }
+
+  return (
+    <HostListView
+      hosts={hosts}
+      results={results}
+      testingAliases={testingAliases}
+      checking={checking}
+      loading={loading}
+      copiedKey={copiedKey}
+      publicKey={publicKey}
+      errorBanner={errorBanner}
+      onCheckAll={onCheckAll}
+      onOpenPair={onOpenPair}
+      onOpenDetail={onOpenDetail}
+      onOpenTerminal={onOpenTerminal}
+      onCopyText={onCopyText}
+      onOpenManagement={onOpenManagement}
+      onCopyPublicKey={onCopyPublicKey}
+      onOpenFolder={onOpenFolder}
+    />
+  );
+}
+
+interface HostDetailActions {
+  copyText: (text: string, key: string) => Promise<void>;
+  runFullTest: (alias: string) => Promise<void>;
+  handleDialogApplied: (result: {
+    action: ManagementAction;
+    alias: string;
+    newAlias?: string;
+  }) => Promise<void>;
+  handleCopyPublicKey: () => Promise<void>;
+  handleOpenTerminal: (alias: string) => Promise<void>;
+  handleOpenFolder: () => Promise<void>;
+  handleFetchFingerprint: (alias: string) => Promise<void>;
+}
+
+function WorkbenchLayout({
+  view,
+  hosts,
+  results,
+  reports,
+  fingerprints,
+  testingAliases,
+  checking,
+  loading,
+  copiedKey,
+  publicKey,
+  identity,
+  theme,
+  errorBanner,
+  toasts,
+  liveText,
+  modal,
+  apiClient,
+  actions,
+  onThemeChange,
+  onRedetect,
+  onBackToList,
+  onCheckAll,
+  onNavigateSection,
+  onOpenPair,
+  onOpenDetail,
+  onOpenManagement,
+  onDismissError,
+  onDismissToast,
+  onCloseModal,
+  onNotify,
+  onError,
+}: {
+  view: ViewState;
+  hosts: HostItem[];
+  results: Record<string, QuickCheckResult>;
+  reports: Record<string, EngineReport>;
+  fingerprints: Record<string, HostFingerprints>;
+  testingAliases: Record<string, boolean>;
+  checking: boolean;
+  loading: boolean;
+  copiedKey: string;
+  publicKey: LocalPublicKey | null;
+  identity: LocalIdentity;
+  theme: ThemeMode;
+  errorBanner: AppErrorBanner | null;
+  toasts: ToastItem[];
+  liveText: string;
+  modal: ActiveModal | null;
+  apiClient: ApiClient;
+  actions: HostDetailActions;
+  onThemeChange: (next: ThemeMode) => void;
+  onRedetect: () => void;
+  onBackToList: () => void;
+  onCheckAll: () => void;
+  onNavigateSection: (section: 'in' | 'backups') => void;
+  onOpenPair: () => void;
+  onOpenDetail: (alias: string) => void;
+  onOpenManagement: (action: ManagementAction, alias: string) => void;
+  onDismissError: () => void;
+  onDismissToast: (id: number) => void;
+  onCloseModal: () => void;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
+  onError: (error: unknown) => void;
+}) {
+  const listBusy = loading || checking;
+  const bannerNode = (
+    <ErrorBanner
+      banner={view.kind === 'disconnected' ? null : errorBanner}
+      onCopyDetail={detail => void actions.copyText(detail, 'error')}
+      onDismiss={onDismissError}
+    />
+  );
+
+  return (
+    <>
+      <div className="app">
+        <Sidebar
+          view={view}
+          hostCount={hosts.length}
+          identity={identity}
+          theme={theme}
+          onThemeChange={onThemeChange}
+          onNavigateList={() => {
+            if (view.kind === 'disconnected') return;
+            if (view.kind === 'list' && listBusy) return;
+            onBackToList();
+          }}
+          onNavigateSection={section => {
+            if (view.kind === 'disconnected') return;
+            onNavigateSection(section);
+          }}
+        />
+        <main className="main" id="main">
+          <div className="page">
+            <MainPageView
+              view={view}
+              hosts={hosts}
+              results={results}
+              reports={reports}
+              fingerprints={fingerprints}
+              testingAliases={testingAliases}
+              checking={checking}
+              loading={loading}
+              copiedKey={copiedKey}
+              publicKey={publicKey}
+              errorBanner={bannerNode}
+              onRedetect={onRedetect}
+              onBackToList={onBackToList}
+              onCheckAll={onCheckAll}
+              onOpenPair={onOpenPair}
+              onOpenDetail={onOpenDetail}
+              onFullTest={alias => void actions.runFullTest(alias)}
+              onOpenTerminal={alias => void actions.handleOpenTerminal(alias)}
+              onCopyText={(text, key) => void actions.copyText(text, key)}
+              onFetchFingerprint={alias => void actions.handleFetchFingerprint(alias)}
+              onOpenManagement={onOpenManagement}
+              onCopyPublicKey={() => void actions.handleCopyPublicKey()}
+              onOpenFolder={() => void actions.handleOpenFolder()}
+            />
+          </div>
+        </main>
+      </div>
+
+      <ToastRegion toasts={toasts} liveText={liveText} onDismiss={onDismissToast} />
+
+      {modal && view.kind !== 'disconnected' && (
+        <ManagementDialog
+          key={modal.id}
+          modal={modal}
+          apiClient={apiClient}
+          onClose={onCloseModal}
+          onNotify={onNotify}
+          onApplied={actions.handleDialogApplied}
+          onError={onError}
+        />
+      )}
+    </>
+  );
+}
+
+export function App() {
+  const [view, setView] = useState<ViewState>({ kind: 'list' });
+  const [hosts, setHosts] = useState<HostItem[]>([]);
+  const [results, setResults] = useState<Record<string, QuickCheckResult>>({});
+  const [reports, setReports] = useState<Record<string, EngineReport>>({});
+  const [fingerprints, setFingerprints] = useState<Record<string, HostFingerprints>>({});
+  const [identity, setIdentity] = useState<LocalIdentity>({});
+  const [publicKey, setPublicKey] = useState<LocalPublicKey | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [testingAliases, setTestingAliases] = useState<Record<string, boolean>>({});
+  const [theme, setTheme] = useState<ThemeMode>('');
+  const [copiedKey, setCopiedKey] = useState('');
+  const [modal, setModal] = useState<ActiveModal | null>(null);
+
+  const viewRef = useRef<ViewState>({ kind: 'list' });
+  const hostsRef = useRef<HostItem[]>([]);
+  const publicKeyRef = useRef<LocalPublicKey | null>(null);
+  const testingRef = useRef<Set<string>>(new Set());
+  const initGenRef = useRef(0);
+  const initializingRef = useRef(false);
+  const listVersionRef = useRef(0);
+  const modalIdRef = useRef(0);
+  const heartbeatRef = useRef<number | null>(null);
+  const apiClientRef = useRef<ApiClient | null>(null);
+
+  const updateView = useCallback((next: ViewState) => {
+    viewRef.current = next;
+    setView(next);
+  }, []);
+
+  const updateHosts = useCallback((next: HostItem[]) => {
+    hostsRef.current = next;
+    setHosts(next);
+  }, []);
+
+  const isDisconnected = useCallback(() => viewRef.current.kind === 'disconnected', []);
+  const feedback = useFeedbackState(isDisconnected);
+  const { setErrorBanner, notify, handleError, clearFeedbackForDisconnect } = feedback;
+
+  const stopLifecycle = useCallback(() => {
+    initGenRef.current += 1;
+    initializingRef.current = false;
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
+    apiClientRef.current?.stopWatch();
+  }, []);
+
+  const enterDisconnected = useCallback(() => {
+    stopLifecycle();
+    listVersionRef.current += 1;
+    testingRef.current.clear();
+    setTestingAliases({});
+    setModal(null);
+    clearFeedbackForDisconnect();
+    updateView({ kind: 'disconnected' });
+  }, [clearFeedbackForDisconnect, stopLifecycle, updateView]);
+
+  if (apiClientRef.current === null) {
+    apiClientRef.current = createApiClient(extractHashToken(), enterDisconnected);
+  }
+  const apiClient = apiClientRef.current;
+
+  useThemeDocumentSync(theme);
+
+  const loadHostsOnly = useCallback(async (): Promise<HostItem[]> => {
+    const payload = await apiClient.getHosts();
+    const fetched = payload.hosts;
+    updateHosts(fetched);
+    const validAliases = new Set(fetched.map(item => item.alias));
+    setResults(prev => {
+      if (Object.keys(prev).every(alias => validAliases.has(alias))) return prev;
+      const next: Record<string, QuickCheckResult> = {};
+      for (const [alias, res] of Object.entries(prev)) {
+        if (validAliases.has(alias)) next[alias] = res;
+      }
+      return next;
+    });
+    return fetched;
+  }, [apiClient, updateHosts]);
+
+  const loadCachedPublicKey = useCallback(async (): Promise<LocalPublicKey | null> => {
+    if (publicKeyRef.current) return publicKeyRef.current;
+    const loaded = await apiClient.getPublicKey().catch(() => null);
+    if (loaded) publicKeyRef.current = loaded;
+    return loaded;
+  }, [apiClient]);
+
+  const runQuickCheck = useCallback(
+    async (requestVersion: number, currentHosts: HostItem[], announce: boolean) => {
+      if (currentHosts.length === 0) {
+        if (announce) notify('检查完成：0 台电脑');
+        return;
+      }
+      setChecking(true);
+      setErrorBanner(null);
+      try {
+        const payload = await apiClient.quickCheck();
+        if (requestVersion !== listVersionRef.current || isDisconnected()) return;
+        const mapped: Record<string, QuickCheckResult> = {};
+        for (const item of payload.results) mapped[item.alias] = item;
+        setResults(mapped);
+        if (announce) notify(`检查完成：${payload.results.length} 台电脑`);
+      } catch (error) {
+        if (requestVersion === listVersionRef.current) handleError(error);
+      } finally {
+        setChecking(false);
+      }
+    },
+    [apiClient, handleError, isDisconnected, notify, setErrorBanner],
+  );
+
+  const fetchListSnapshot = useCallback(
+    async (requestVersion: number, includeIdentity: boolean): Promise<HostItem[] | null> => {
+      updateView({ kind: 'list' });
+      setErrorBanner(null);
+      setCopiedKey('');
+      setLoading(true);
+      try {
+        const [me, hostsList, keyInfo] = await Promise.all([
+          includeIdentity ? apiClient.getIdentity() : Promise.resolve(null),
+          loadHostsOnly(),
+          loadCachedPublicKey(),
+        ]);
+        if (requestVersion !== listVersionRef.current || isDisconnected()) return null;
+        if (me) setIdentity(me);
+        setPublicKey(keyInfo);
+        return hostsList;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [apiClient, isDisconnected, loadCachedPublicKey, loadHostsOnly, setErrorBanner, updateView],
+  );
+
+  const openList = useCallback(
+    async (announce = false) => {
+      const requestVersion = ++listVersionRef.current;
+      try {
+        const hostsList = await fetchListSnapshot(requestVersion, false);
+        if (!hostsList) return;
+        await runQuickCheck(requestVersion, hostsList, announce);
+      } catch (error) {
+        if (requestVersion === listVersionRef.current) handleError(error);
+      }
+    },
+    [fetchListSnapshot, handleError, runQuickCheck],
+  );
+
+  const initialize = useCallback(async () => {
+    if (initializingRef.current) return;
+    if (apiClient.isTokenBad()) {
+      enterDisconnected();
+      return;
+    }
+    const gen = ++initGenRef.current;
+    initializingRef.current = true;
+    try {
+      await apiClient.session('open');
+      if (initGenRef.current !== gen) return;
+      apiClient.startWatch();
+      if (heartbeatRef.current !== null) window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = window.setInterval(() => {
+        if (!isDisconnected() && !apiClient.isWatching()) {
+          void apiClient.session('heartbeat').catch(() => {});
+        }
+      }, 2500);
+
+      const requestVersion = ++listVersionRef.current;
+      const hostsList = await fetchListSnapshot(requestVersion, true);
+      if (initGenRef.current !== gen || !hostsList) return;
+      await runQuickCheck(requestVersion, hostsList, false);
+      if (initGenRef.current !== gen) return;
+    } catch (error) {
+      if (isDisconnected() || (error instanceof ApiError && error.disconnected)) {
+        stopLifecycle();
+        return;
+      }
+      if (initGenRef.current === gen) handleError(error);
+    } finally {
+      if (initGenRef.current === gen) initializingRef.current = false;
+    }
+  }, [
+    apiClient,
+    enterDisconnected,
+    fetchListSnapshot,
+    handleError,
+    isDisconnected,
+    runQuickCheck,
+    stopLifecycle,
+  ]);
+
+  useEffect(() => {
+    void initialize();
+    const onPageHide = () => {
+      stopLifecycle();
+      apiClient.sendCloseKeepalive();
+    };
+    const onHashChange = () => {
+      const supplied = extractHashToken();
+      if (!supplied) return;
+      stopLifecycle();
+      apiClient.setToken(supplied);
+      apiClient.resetTokenBad();
+      void initialize();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('hashchange', onHashChange);
+      stopLifecycle();
+    };
+  }, [apiClient, initialize, stopLifecycle]);
+
+  const actions = useHostDetailActions({
+    apiClient,
+    hostsRef,
+    publicKeyRef,
+    testingRef,
+    viewRef,
+    isDisconnected,
+    updateHosts,
+    updateView,
+    loadHostsOnly,
+    openList,
+    setPublicKey,
+    setCopiedKey,
+    setReports,
+    setResults,
+    setFingerprints,
+    setTestingAliases,
+    setErrorBanner,
+    notify,
+    handleError,
+  });
+
+  const navigateBackToList = () => {
+    void openList(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  return (
+    <WorkbenchLayout
+      view={view}
+      hosts={hosts}
+      results={results}
+      reports={reports}
+      fingerprints={fingerprints}
+      testingAliases={testingAliases}
+      checking={checking}
+      loading={loading}
+      copiedKey={copiedKey}
+      publicKey={publicKey}
+      identity={identity}
+      theme={theme}
+      errorBanner={feedback.errorBanner}
+      toasts={feedback.toasts}
+      liveText={feedback.liveText}
+      modal={modal}
+      apiClient={apiClient}
+      actions={actions}
+      onThemeChange={setTheme}
+      onRedetect={() => void initialize()}
+      onBackToList={navigateBackToList}
+      onCheckAll={() => void openList(true)}
+      onNavigateSection={section => {
+        setErrorBanner(null);
+        updateView({ kind: section });
+        window.scrollTo({ top: 0 });
+      }}
+      onOpenPair={() => {
+        setErrorBanner(null);
+        updateView({ kind: 'pair' });
+        window.scrollTo({ top: 0 });
+      }}
+      onOpenDetail={alias => {
+        if (!hostsRef.current.some(item => item.alias === alias)) return;
+        setErrorBanner(null);
+        setCopiedKey('');
+        updateView({ kind: 'detail', alias });
+        window.scrollTo({ top: 0 });
+      }}
+      onOpenManagement={(action, alias) => {
+        const target = hostsRef.current.find(item => item.alias === alias);
+        if (target) setModal({ id: ++modalIdRef.current, action, host: target });
+      }}
+      onDismissError={() => setErrorBanner(null)}
+      onDismissToast={feedback.dismissToast}
+      onCloseModal={() => setModal(null)}
+      onNotify={notify}
+      onError={handleError}
+    />
+  );
+}
