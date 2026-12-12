@@ -5,8 +5,9 @@
 | 目录 | 内容 |
 |---|---|
 | `ssh-easy-link/` | 跨平台 Go 单文件实现，提供本地网页界面与 `--json` CLI。地图 #7 |
-| `windows-ssh-link/` | 旧版 C# 技能，仅支持 Windows，从 parking-agents 迁入并保留提交历史。地图 #6 |
 | `spikes/` | 跨平台重写早期的可行性实测与界面样图。地图 #7 |
+
+> 注：旧版仅支持 Windows 的 C# 实现 `windows-ssh-link/`（地图 #6）已完成 CLI 契约固化并从主干退役，完整历史归档于 Git 提交记录。
 
 ## Issue 编号对照
 
