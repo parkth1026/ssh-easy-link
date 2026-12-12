@@ -1491,7 +1491,7 @@ func (e *Engine) ensureKey(key string) (*PublicKey, error) {
 
 var (
 	permissionDenied = regexp.MustCompile(`(?i)Permission denied`)
-	droppedLogin     = regexp.MustCompile(`(?i)Connection closed|timed out|Connection reset`)
+	droppedLogin     = regexp.MustCompile(`(?i)Connection closed|timed out|Timeout before authentication|Connection reset`)
 )
 
 // passwordInstall is the single password login: OpenSSH prompts on its own console, the remote script
@@ -1529,13 +1529,27 @@ func (e *Engine) passwordInstall(t *Target, key string, pub *PublicKey, stage st
 		if err != nil {
 			return Result{}, err
 		}
+		interactiveTimeout := 300 * time.Second
+		if rawMs := os.Getenv("SSH_EASY_LINK_INTERACTIVE_TIMEOUT_MS"); rawMs != "" {
+			if ms, convErr := strconv.Atoi(rawMs); convErr == nil && ms > 0 {
+				interactiveTimeout = time.Duration(ms) * time.Millisecond
+			}
+		}
 		return e.runner.RunInteractive(ssh, []string{"-F", "none", "-o", "UserKnownHostsFile=" + known, "-o", "GlobalKnownHostsFile=" + known,
 			"-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=10", "-o", "NumberOfPasswordPrompts=3",
 			"-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey,keyboard-interactive,password", "-i", key, "-p", strconv.Itoa(t.Port), "-l", t.User, t.Ip,
-			encodedCommand(remoteScript(pub))}, 300*time.Second)
+			encodedCommand(remoteScript(pub))}, interactiveTimeout)
 	}()
-	if err != nil || login.ExitCode == -2 {
+	if err != nil {
+		var te *TimeoutError
+		if errors.As(err, &te) {
+			r.Add(stage, "FAIL", "等待输入密码超时，本次连接已自动中止（尚未验证密码）。", "重新运行同一条命令，再输入一次目标电脑的登录密码即可。")
+			return nil, nil
+		}
 		return nil, err
+	}
+	if login.ExitCode == -2 {
+		return nil, nil
 	}
 	outcome, err := remoteResult(login.Stdout)
 	if err != nil {

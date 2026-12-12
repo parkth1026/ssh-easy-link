@@ -32,6 +32,18 @@ if (process.env.FAKE_SSH_MODE === 'ok' && !args.includes('-G')) {
   else if (command === 'hostname') process.stdout.write('FAKE-PC\n');
   process.exit(0);
 }
+if (process.env.FAKE_SSH_MODE === 'hanging-interactive' && !args.includes('-G') && !args.includes('BatchMode=yes')) {
+  await new Promise(resolve => setTimeout(resolve, 12000));
+  process.exit(0);
+}
+if (process.env.FAKE_SSH_MODE === 'login-grace-timeout' && !args.includes('-G') && !args.includes('BatchMode=yes')) {
+  process.stderr.write("sel_nonexistent_user@127.0.0.1's password: \r\nConnection closed by authenticating user sel_nonexistent_user 127.0.0.1 port 22\r\n");
+  process.exit(255);
+}
+if (process.env.FAKE_SSH_MODE === 'wrong-password' && !args.includes('-G') && !args.includes('BatchMode=yes')) {
+  process.stderr.write("sel_nonexistent_user@127.0.0.1's password: \r\nPermission denied, please try again.\r\nPermission denied (publickey,password,keyboard-interactive).\r\n");
+  process.exit(255);
+}
 const result = spawnSync(realSsh, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 process.stdout.write(result.stdout ?? '');
 process.stderr.write(result.stderr ?? '');

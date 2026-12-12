@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,6 +115,8 @@ func collectContext(ctx context.Context, cmd *exec.Cmd, file string, timeout tim
 	cmd.Stdout = &out
 	if cmd.Stderr == nil {
 		cmd.Stderr = &errOut
+	} else {
+		cmd.Stderr = io.MultiWriter(cmd.Stderr, &errOut)
 	}
 	// A descendant that keeps our pipe open must not hold Wait forever once the child itself has exited.
 	cmd.WaitDelay = 2 * time.Second
