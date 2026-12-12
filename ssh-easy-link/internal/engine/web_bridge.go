@@ -432,10 +432,11 @@ func WebOpenTerminal(alias string) WebResponse {
 	if os.Getenv("SSH_EASY_LINK_HOME") != "" {
 		sshArgs = []string{"-F", paths.Config(), "-o", "UserKnownHostsFile=" + quotePath(paths.KnownHosts()), entry.Alias}
 	}
-	if err := startDetachedTerminal(sshPath, sshArgs...); err != nil {
+	message, err := startDetachedTerminal(sshPath, sshArgs, shellPreference(paths))
+	if err != nil {
 		return WebError(500, "INTERNAL", sanitizeDesktopLaunchError("启动终端", err), nil)
 	}
-	return WebJSON(200, ActionAck{OK: true})
+	return WebJSON(200, ActionAck{OK: true, Message: message})
 }
 
 func WebGetIdentity() WebResponse {

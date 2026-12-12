@@ -526,6 +526,16 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch escapedPath {
+	case "/api/me/shell":
+		switch r.Method {
+		case http.MethodGet:
+			writeWebResponse(w, engine.WebTerminalPreference(nil))
+		case http.MethodPost:
+			writeWebResponse(w, engine.WebTerminalPreference(body))
+		default:
+			writeWebResponse(w, engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil))
+		}
+		return
 	case "/api/instance":
 		switch r.Method {
 		case http.MethodGet, http.MethodPost:

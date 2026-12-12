@@ -1730,7 +1730,7 @@ func (e *Engine) inspectRestoreManifest(m *manifest) (bool, error) {
 	var firstErr error
 	for _, f := range m.Files {
 		isClient := samePath(f.Path, e.paths.Config()) || samePath(f.Path, e.paths.KnownHosts())
-		isUser := slices.ContainsFunc(userPaths, func(p string) bool { return samePath(f.Path, p) })
+		isUser := f.Path == shellFile(e.paths) || slices.ContainsFunc(userPaths, func(p string) bool { return samePath(f.Path, p) })
 		isAdmin := slices.ContainsFunc(adminPaths, func(p string) bool { return samePath(f.Path, p) })
 		if !isClient && !isUser {
 			needsAdmin = true

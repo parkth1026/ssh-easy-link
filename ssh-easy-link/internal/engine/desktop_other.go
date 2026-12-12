@@ -33,7 +33,11 @@ func startDetachedCommand(bin string, args ...string) error {
 	return nil
 }
 
-func startDetachedTerminal(sshPath string, sshArgs ...string) error {
+func startDetachedTerminal(sshPath string, sshArgs []string, _ string) (string, error) {
+	return "", startSystemTerminal(sshPath, sshArgs)
+}
+
+func startSystemTerminal(sshPath string, sshArgs []string) error {
 	quotedParts := make([]string, 0, 1+len(sshArgs))
 	quotedParts = append(quotedParts, shSingleQuote(sshPath))
 	for _, a := range sshArgs {

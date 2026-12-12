@@ -104,18 +104,20 @@ test('未设置 SSH_EASY_LINK_NO_BROWSER 时启动与复用均调用 OpenDefault
 test('POST /api/hosts/<中文别名>/terminal 真实拉起系统 ssh 并连向目标端口（无假适配器遮蔽）', async () => {
   if (process.platform !== 'win32') return;
 
-  let resolveClientBanner;
-  const clientBannerPromise = new Promise(resolve => {
-    resolveClientBanner = resolve;
-  });
+  const resolveHandshake = [];
+  const handshakes = Array.from({ length: 2 }, (_, i) => new Promise(resolve => {
+    resolveHandshake[i] = resolve;
+  }));
+  let connections = 0;
   const mockSshServer = net.createServer(socket => {
+    const handshake = resolveHandshake[connections++];
     socket.write('SSH-2.0-SelMockSsh_1.0\r\n');
     let bannerBuf = '';
     socket.setEncoding('utf8');
     socket.on('data', chunk => {
       bannerBuf += chunk;
       if (bannerBuf.includes('\n')) {
-        resolveClientBanner(bannerBuf.split(/\r?\n/)[0]);
+        handshake?.(bannerBuf.split(/\r?\n/)[0]);
         socket.destroy();
       }
     });
@@ -132,18 +134,22 @@ test('POST /api/hosts/<中文别名>/terminal 真实拉起系统 ssh 并连向�
         SSH_EASY_LINK_TERMINAL_HIDE: '1',
       },
     );
-    const res = await ctx.request(`/api/hosts/${encodeURIComponent('办公室电脑')}/terminal`, {
-      body: {},
-    });
-    expect(res.status).toBe(200);
-    expect(res.json).toEqual({ ok: true });
-
-    const clientBanner = await waitFor(
-      clientBannerPromise,
-      8_000,
-      '真实终端未在 8 秒内发起到目标端口的 SSH 握手',
-    );
-    expect(clientBanner.startsWith('SSH-2.0-OpenSSH')).toBe(true);
+    const open = () => ctx.request(`/api/hosts/${encodeURIComponent('办公室电脑')}/terminal`, { body: {} });
+    const expectHandshake = async index => {
+      const banner = await waitFor(handshakes[index], 8_000, '未在 8 秒内发起 SSH 握手');
+      expect(banner.startsWith('SSH-2.0-OpenSSH')).toBe(true);
+    };
+    const auto = await open();
+    expect(auto.status).toBe(200);
+    expect(auto.json.ok).toBe(true);
+    expect(auto.json.message.startsWith('本机使用 ')).toBe(true);
+    await expectHandshake(0);
+    await ctx.request('/api/me/shell', { body: { shell: 'cmd', apply: true } });
+    const direct = await open();
+    expect(direct.status).toBe(200);
+    expect(direct.json).toEqual({ ok: true, message: '本机使用 CMD，登录后使用远端默认环境' });
+    await expectHandshake(1);
+    expect(connections).toBe(2);
   } finally {
     mockSshServer.close();
     const { spawnSync } = await import('node:child_process');
@@ -220,11 +226,40 @@ test('scripts/trial.mjs 在沙箱模式下自动增量构建、完成回环首�
   }
 });
 
+test('本机终端仅在明确保存后生效，重启后保留，不改连接配置', async () => {
+  ctx = await startSandboxWeb(managedBlock('fixture-office', { ip: '192.0.2.10' }));
+  const original = fs.readFileSync(ctx.box.config, 'utf8');
+  const api = '/api/me/shell';
+  expect((await ctx.request(api)).json.shell).toBe('auto');
+  for (const body of [{ shell: 'default' }, { shell: 'custom' }, { shell: 'cmd', apply: 'true' }, { shell: 'cmd', alias: 'other' }]) {
+    expect((await ctx.request(api, { body })).status).toBe(400);
+  }
+  expect((await ctx.request(api, { body: { shell: 'cmd' } })).json.executed).toBe(false);
+  expect((await ctx.request(api)).json.shell).toBe('auto');
+  for (const shell of ['pwsh', 'powershell', 'gitbash', 'cmd', 'auto', 'pwsh']) {
+    expect((await ctx.request(api, { body: { shell, apply: true } })).json.executed).toBe(true);
+    expect((await ctx.request(api)).json.shell).toBe(shell);
+  }
+  expect(fs.readFileSync(ctx.box.config, 'utf8')).toBe(original);
+  await ctx.proc.stop();
+  const second = launchWeb(ctx.env);
+  try {
+    const url = new URL(await waitFor(second.url, 15000, '重启超时'));
+    const token = new URLSearchParams(url.hash.slice(1)).get('t');
+    const res = await fetch(url.origin + api, { headers: { 'X-Token': token } });
+    expect((await res.json()).shell).toBe('pwsh');
+  } finally {
+    await second.stop();
+  }
+});
+
 test('所有 M2 API 均校验 X-Token 与 Host/Origin，未授权请求返回 403 BAD_TOKEN', async () => {
   ctx = await startSandboxWeb(managedBlock('fixture-office', { ip: '192.0.2.10' }));
   const endpoints = [
     ['GET', '/api/hosts', undefined],
     ['GET', '/api/me', undefined],
+    ['GET', '/api/me/shell', undefined],
+    ['POST', '/api/me/shell', { shell: 'cmd', apply: true }],
     ['GET', '/api/me/key', undefined],
     ['GET', '/api/instance', undefined],
     ['POST', '/api/instance', {}],

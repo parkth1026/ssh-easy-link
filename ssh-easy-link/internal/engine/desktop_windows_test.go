@@ -16,6 +16,7 @@ import (
 )
 
 type terminalConsoleProbeResult struct {
+	Parent          string   `json:"parent"`
 	StdinIsConsole  bool     `json:"stdinIsConsole"`
 	StdoutIsConsole bool     `json:"stdoutIsConsole"`
 	StderrIsConsole bool     `json:"stderrIsConsole"`
@@ -42,17 +43,31 @@ func TestDetachedTerminalProbeHelper(t *testing.T) {
 		StderrIsConsole: isConsoleHandle(windows.STD_ERROR_HANDLE),
 		Args:            os.Args[1:],
 	}
+	if h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(os.Getppid())); err == nil {
+		var buf [1024]uint16
+		size := uint32(len(buf))
+		if windows.QueryFullProcessImageName(h, 0, &buf[0], &size) == nil {
+			res.Parent = filepath.Base(windows.UTF16ToString(buf[:size]))
+		}
+		windows.CloseHandle(h)
+	}
 	raw, _ := json.Marshal(res)
 	_ = os.WriteFile(outPath, raw, 0o600)
 
-	if ppid := os.Getppid(); ppid > 0 {
-		if p, err := os.FindProcess(ppid); err == nil {
-			_ = p.Kill()
-		}
-	}
 }
 
 func TestStartDetachedTerminalAttachesInteractiveConsoleTTY(t *testing.T) {
+	for _, shell := range []string{"cmd", "pwsh", "powershell", "gitbash"} {
+		t.Run(shell, func(t *testing.T) {
+			if localShellPath(shell) == "" {
+				t.Skip("Local shell unavailable")
+			}
+			checkTerminalConsole(t, shell)
+		})
+	}
+}
+
+func checkTerminalConsole(t *testing.T, shell string) {
 	t.Setenv("SSH_EASY_LINK_FAKE_TERMINAL", "")
 	testExe, err := os.Executable()
 	if err != nil {
@@ -62,8 +77,13 @@ func TestStartDetachedTerminalAttachesInteractiveConsoleTTY(t *testing.T) {
 	t.Setenv("SSH_EASY_LINK_TERMINAL_PROBE_OUT", outFile)
 	t.Setenv("SSH_EASY_LINK_TERMINAL_HIDE", "1")
 
-	if err := startDetachedTerminal(testExe, "-test.run=^TestDetachedTerminalProbeHelper$", "--", "办公室电脑"); err != nil {
+	wantArgs := []string{"-test.run=^TestDetachedTerminalProbeHelper$", "--", "-t", "办公室电脑", `"C:/Program Files/Git/bin/bash.exe"`, "--login -i"}
+	message, err := startDetachedTerminal(testExe, wantArgs, shell)
+	if err != nil {
 		t.Fatalf("startDetachedTerminal failed: %v", err)
+	}
+	if shell == "pwsh" && !strings.Contains(message, "本机使用 PowerShell 7.") {
+		t.Fatalf("missing local PowerShell version in %q", message)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -83,10 +103,12 @@ func TestStartDetachedTerminalAttachesInteractiveConsoleTTY(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("invalid probe json %q: %v", string(raw), err)
 	}
+	if !strings.EqualFold(got.Parent, filepath.Base(localShellPath(shell))) {
+		t.Fatalf("unexpected terminal parent %q for %s", got.Parent, shell)
+	}
 	if !got.StdinIsConsole || !got.StdoutIsConsole || !got.StderrIsConsole {
 		t.Fatalf("detached terminal child handles are not attached to an interactive console TTY (STARTF_USESTDHANDLES NUL leak): %+v", got)
 	}
-	wantArgs := []string{"-test.run=^TestDetachedTerminalProbeHelper$", "--", "办公室电脑"}
 	if len(got.Args) != len(wantArgs) {
 		t.Fatalf("args mismatch: got %v, want %v", got.Args, wantArgs)
 	}
