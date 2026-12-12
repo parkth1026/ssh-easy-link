@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGE } from '../m1/helpers.mjs';
 
-const DIST = path.join(PACKAGE, 'dist');
+import { dist as DIST, runID } from '../../scripts/dist.mjs';
 const WIN_BIN = path.join(DIST, 'ssh-easy-link.exe');
 const LINUX_BIN = path.join(DIST, 'ssh-easy-link-linux-x64');
 const MAC_BIN = path.join(DIST, 'ssh-easy-link-darwin-arm64');
 
 function ensureAllBuilt() {
+  if (runID) return;
   const r = spawnSync(process.execPath, [path.join(PACKAGE, 'scripts', 'build.mjs'), '--all', '--if-needed'], {
     cwd: PACKAGE,
     encoding: 'utf8',

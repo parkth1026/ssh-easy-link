@@ -37,7 +37,7 @@
 - **单文件与锁死依赖。** Go（标准库 + `golang.org/x/sys`）+ React/Vite/TypeScript（`embed.FS` 内嵌，Windows `-ldflags "-s -w -H=windowsgui"`），被连接端仅依赖系统自带 PowerShell 或 `sh`。引入任何新依赖前必须先问用户。技能评测显式选用 `gpt-6.1-terra` 或 GLM 5.3 等低能力模型同档对照，不可用时如实报告，禁止回退高能力模型。
 - **本机工具链与命令（Win11）。** 系统 OpenSSH 为 `C:\Windows\System32\OpenSSH\ssh.exe`（9.5p2，必须用系统绝对路径避开 PATH 前置的 Git `ssh.exe` 10.2p1）；Go 位于 `C:\Program Files\Go\bin`，Node 22 在 PATH；无头浏览器只用 Playwright `chromium_headless_shell`。本机无 WSL/Docker/Mac，Linux 与 macOS 产物做交叉编译与假执行器单测。
   - 日常快测：`npm --prefix ssh-easy-link run test:fast`（串联 `test-go.mjs` + 跳过 60 秒等待的 M1–M5 黑盒套件）；提交代码前附加 `node ssh-easy-link/scripts/guardrails.mjs --pre-commit`。
-  - 配对快测用 `npm --prefix ssh-easy-link run verify`，无需本机 `sshd`。Windows 发布回归用 `npm --prefix ssh-easy-link run verify:release`，需本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。两者均不验证虚拟机。
+  - 配对快测用 `.\run.cmd verify.ssh`，无需本机 `sshd`。Windows 发布回归用 `.\run.cmd verify.release`，需本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。两者均不验证虚拟机。
   - 真机试用热刷新：`node ssh-easy-link/scripts/trial.mjs`（后台守护任务加 `--hold`，自动增量构建并仅替换同路径和同数据目录的空闲试用进程）。
   - `pwsh` 执行内联 Node 统一用 `@' ... '@ | node` 管道；全仓检索统一用 `git grep`。
 本仓库标准操作：`./run` 发现，`./run <id> -n` 预览，`./run <id>` 执行，`--json` 机器可读。

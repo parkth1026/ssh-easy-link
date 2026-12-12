@@ -5,9 +5,10 @@ import { findGoBinary } from '../../ssh-easy-link/scripts/guardrails.mjs';
 
 const cwd = fileURLToPath(new URL('../../ssh-easy-link/', import.meta.url));
 const windows = process.platform === 'win32';
+const args = ['ci', '--ignore-scripts', '--no-audit', '--no-fund'];
 const install = spawnSync(
   windows ? 'cmd.exe' : 'npm',
-  windows ? ['/d', '/s', '/c', 'npm ci'] : ['ci'],
+  windows ? ['/d', '/s', '/c', 'npm ' + args.join(' ')] : args,
   { cwd, stdio: 'inherit', windowsHide: true },
 );
 

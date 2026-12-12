@@ -8,7 +8,7 @@ import { EXE, PACKAGE } from '../tests/m1/helpers.mjs';
 const file = 'artifacts/verify/instance-' + randomUUID() + '.json';
 const results = Object.fromEntries([
   'build', 'launch', 'process', 'owner', 'instance', 'unauthorized', 'hostsBefore',
-  'browser', 'emptyList', 'openPair', 'form', 'browserClosed', 'noSubmit', 'hostsAfter', 'cleanup',
+  'browser', 'emptyList', 'reload', 'openPair', 'form', 'browserClosed', 'noSubmit', 'hostsAfter', 'cleanup',
 ].map(name => [name, 'NOT_RUN']));
 const report = { feature: 'hosts-add', status: 'FAIL', results, observed: {} };
 
@@ -79,6 +79,12 @@ async function drive(web) {
       await expect(page.locator('.hcard')).toHaveCount(0);
       return page;
     });
+    await step('reload', async () => {
+      assert.ok(!page.url().includes('#t='));
+      await page.reload();
+      await expect(page.getByRole('heading', { name: '还没有连好的电脑' })).toBeVisible();
+      assert.ok(!page.url().includes('#t='));
+    });
     await step('openPair', async () => {
       await page.getByRole('button', { name: '连一台新电脑' }).click();
       await expect(page.getByRole('heading', { name: '连一台新电脑' })).toBeVisible();
@@ -105,7 +111,7 @@ try {
   delete process.env.DEBUG;
   delete process.env.PWDEBUG;
   await step('build', () => {
-    execFileSync(process.execPath, ['scripts/build.mjs'], {
+    if (!process.env.SSH_EASY_LINK_TEST_RUN) execFileSync(process.execPath, ['scripts/build.mjs'], {
       cwd: PACKAGE, env: { ...process.env, CI: '1' }, stdio: 'ignore', windowsHide: true,
     });
     report.exeSha256 = sha256(EXE);

@@ -5,22 +5,22 @@ description: "驱动并验证 ssh-easy-link 单文件程序（本地回环网页
 
 # Verify ssh-easy-link
 
-先在[功能地图](features/README.md)选择用户入口。首次接手用 `node ssh-easy-link/scripts/verify-instance.mjs` 从空列表打开配对页。要证明退出后仍能免密登录，用 `npm --prefix ssh-easy-link run verify`。两条命令均从仓库根目录运行。
+先在[功能地图](features/README.md)选择用户入口。首次接手用 `.\run.cmd verify.instance` 从空列表刷新并打开配对页。要证明退出后仍能免密登录，用 `.\run.cmd verify.ssh`。两条命令均从仓库根目录运行。
 
 ## Launch
 
-在仓库根目录用 PowerShell 执行。准备 Windows x64、Git、Node.js 22.12 或更高版本、npm 和 Go 1.27.4。确认 `C:\Windows\System32\OpenSSH` 下有 `ssh.exe`、`ssh-keygen.exe` 和 `ssh-keyscan.exe`。仅在缺少依赖或 Playwright 的 Chromium Headless Shell (无头浏览器) 时执行对应安装命令。不要在其他测试使用同一份依赖时运行 `npm ci`。
+在仓库根目录用 PowerShell 执行。准备 Windows x64、Git、Node.js 22.13 或更高的 22.x 版本、npm 和 Go 1.27.4。确认 `C:\Windows\System32\OpenSSH` 下有 `ssh.exe`、`ssh-keygen.exe` 和 `ssh-keyscan.exe`。仅在缺少依赖或 Playwright 的 Chromium Headless Shell (无头浏览器) 时执行对应安装命令。不要在其他测试使用同一份依赖时运行 `npm ci`。
 
 ```powershell
 npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
 npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
 ```
 
-运行下方整段命令。脚本构建程序，用独立用户目录、空数据目录、动态回环端口和新浏览器上下文依次执行 Doctor、Drive 和 Cleanup。无需本机 `sshd`。不要启动或复用个人实例。同一工作区的构建共用 `dist`，请串行执行。
+运行下方整段命令。脚本构建程序，用独立用户目录、空数据目录、动态回环端口和新浏览器上下文依次执行 Doctor、Drive 和 Cleanup。无需本机 `sshd`。不要启动或复用个人实例。每轮使用独立程序目录。构建锁保护共用的内嵌网页。
 
 ```powershell
 $report = $path = $null
-$output = node ssh-easy-link/scripts/verify-instance.mjs
+$output = .\run.cmd verify.instance
 $code = $LASTEXITCODE
 "exit=$code"
 $paths = @($output | Select-String '^(PASS|FAIL) (ssh-easy-link/artifacts/verify/instance-[0-9a-f-]{36}\.json)$')
@@ -57,7 +57,7 @@ Playwright 按角色和名称定位控件。脚本执行以下步骤。
 
 只用虚构账号。浏览器配对只用内存中的一次性合成标记。禁止使用真实账号或密码，禁止代输密码、截图或开启 Playwright trace (跟踪记录)。
 
-运行 `npm --prefix ssh-easy-link run verify`。脚本构建 Windows 程序并串行执行三项快测。无需本机 `sshd`。
+运行 `.\run.cmd verify.ssh`。脚本构建 Windows 程序并串行执行三项快测。无需本机 `sshd`。
 
 | 单项复跑 | 通过条件 |
 | --- | --- |
@@ -69,7 +69,7 @@ Playwright 按角色和名称定位控件。脚本执行以下步骤。
 
 ### Windows 发布回归
 
-确认本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。运行 `npm --prefix ssh-easy-link run verify:release`。依次执行 `npm test`（Go、M1 至 M5，含 60 秒空闲退出）、`npm run test:e2e`（Playwright）和 `npm run verify`。任一步失败即停止。以整条命令的退出码判定结果。配对报告及其 `notRun` 只覆盖最后一步。两组验证均不覆盖虚拟机或跨机连接。
+确认本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。运行 `.\run.cmd verify.release`。依次执行 `npm test`（Go、M1 至 M5，含 60 秒空闲退出）、`npm run test:e2e`（Playwright）、正式程序的启动与刷新和 `npm run verify`。任一步失败即停止。以整条命令的退出码判定结果。配对报告及其 `notRun` 只覆盖最后一步。两组验证均不覆盖虚拟机或跨机连接。
 
 ## Evidence
 

@@ -1,3 +1,4 @@
+import { runID } from './scripts/dist.mjs';
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
@@ -7,7 +8,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: 'list',
-  outputDir: '../artifacts/m2-playwright',
+  outputDir: '../artifacts/m2-playwright/' + (runID || 'standalone'),
   use: {
     browserName: 'chromium',
     headless: true,

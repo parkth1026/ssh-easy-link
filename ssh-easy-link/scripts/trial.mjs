@@ -1,3 +1,4 @@
+import { dist as DIST_DIR, runID } from './dist.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(SCRIPT_DIR, '..');
-const DIST_DIR = path.join(PACKAGE_DIR, 'dist');
 const URL_RX = /^http:\/\/127\.0\.0\.1:(\d+)\/#t=[A-Za-z0-9_-]+$/;
 
 const hold = process.argv.includes('--hold');
@@ -30,7 +30,7 @@ function ensureFreshBuild() {
   }
 }
 
-ensureFreshBuild();
+if (!runID) ensureFreshBuild();
 const exe = resolveTargetBinary();
 if (!fs.existsSync(exe)) {
   console.error(`找不到构建产物：${exe}`);

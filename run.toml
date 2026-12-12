@@ -1,6 +1,6 @@
 # run standard v4 — desc=有效行为契约（必填：做什么/数据落哪/默认档与量级/旗标/边界，`run show <id>` 可读）；
 # id 遵循动词域命名规范；扩展动词域必须在此登记。
-# 动词域：setup dev prod build check lint test gate dist bench
+# 动词域：setup dev prod build check lint test verify gate dist bench
 # 平台入口仅 run 与 run.cmd。spikes/ 中存量的 clipboard/{fmts,vals}.ps1 仅供历史实验，不接入动作。
 # 下文 dist/、internal/ 均相对 ssh-easy-link/。所列脚本参数仅供直呼，run 不透传附加参数。
 # 首次检出先 setup 再 build，Go 测试和 go vet 需要内嵌网页。非 CI 构建会启用 .githooks。
@@ -10,7 +10,7 @@ id = "parkth1026/ssh-easy-link"
 [[actions]]
 id = "setup"
 name = "按锁文件安装依赖并检查 Go"
-desc = "在 ssh-easy-link/ 执行 npm ci，重建 node_modules，保留安装退出码。成功后按构建脚本的查找顺序探测 Go，在模块目录报告版本。缺失或异常只警告并提示安装。构建、试用、门禁和测试需要 Go。首次检出请接着执行 build。本动作不安装 Go 或浏览器。"
+desc = "在 ssh-easy-link/ 执行 npm ci --ignore-scripts --no-audit --no-fund，重建 node_modules，保留安装退出码。成功后按构建脚本的查找顺序探测 Go，在模块目录报告版本。缺失或异常只警告并提示安装。构建、试用、门禁和测试需要 Go。首次检出请接着执行 build。本动作不安装 Go 或浏览器。"
 kind = "task"
 run = ["node", "scripts/run/setup.mjs"]
 
@@ -59,7 +59,7 @@ run = ["npm", "--prefix", "ssh-easy-link", "run", "guardrails"]
 [[actions]]
 id = "gate.precommit"
 name = "提交前检查工程护栏和暂存区"
-desc = "执行 guardrails.mjs --pre-commit，检查 R1–R8 和暂存区新增行的敏感信息，运行已安装的 tsc --noEmit 和 go vet ./...。需要先生成内嵌网页。失败返回非零，不提交代码。直呼 --check 省略暂存区，无参数仅做静态检查。"
+desc = "执行 guardrails.mjs --pre-commit，检查交付入口、R1–R8 和暂存区新增行的敏感信息，运行已安装的 tsc --noEmit 和 go vet ./...。需要先生成内嵌网页。失败返回非零，不提交代码。直呼 --check 省略暂存区，无参数仅做静态检查。"
 kind = "gate"
 run = ["node", "ssh-easy-link/scripts/guardrails.mjs", "--pre-commit"]
 
@@ -73,14 +73,14 @@ run = ["npm", "--prefix", "ssh-easy-link", "run", "test:go"]
 [[actions]]
 id = "test.fast"
 name = "test:fast · 快测 Go 和 M1–M5"
-desc = "执行 test-suite.mjs --fast。先跑 Go 测试，再按需构建到 ssh-easy-link/dist/。单独运行计时敏感文件，其余文件最多 4 路并行，跳过 60 秒空闲退出用例。首次检出先 build。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。不含浏览器测试。"
+desc = "执行 test-suite.mjs --fast。先在独立目录构建三个平台的程序，再跑 Go 测试。单独运行计时敏感文件，其余文件最多 4 路并行，跳过 60 秒空闲退出用例。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。不含浏览器测试。"
 kind = "test"
 run = ["npm", "--prefix", "ssh-easy-link", "run", "test:fast"]
 
 [[actions]]
 id = "test"
 name = "test · 完整 Go 和 M1–M5 黑盒测试"
-desc = "先跑 Go 测试，再构建到 ssh-easy-link/dist/。单独运行计时敏感文件，其余文件最多 4 路并行，含 60 秒空闲退出用例。首次检出先 build。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。直呼 test-suite.mjs 可加 --fast。浏览器测试另跑 test.e2e。"
+desc = "先在独立目录构建三个平台的程序，再跑 Go 测试。单独运行计时敏感文件，其余文件最多 4 路并行，含 60 秒空闲退出用例。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。直呼 test-suite.mjs 可加 --fast。浏览器测试另跑 test.e2e。"
 kind = "test"
 run = ["npm", "--prefix", "ssh-easy-link", "run", "test"]
 
@@ -90,3 +90,31 @@ name = "test:e2e · 运行 Playwright 无头浏览器测试"
 desc = "执行 playwright test --config playwright.config.mjs。使用本机测试程序和 Chromium 无头浏览器，1 个工作进程，每个用例超时 100 秒，不重试。失败截图和跟踪文件写入仓库根 artifacts/m2-playwright/。需预装 chromium_headless_shell。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。"
 kind = "test"
 run = ["npm", "--prefix", "ssh-easy-link", "run", "test:e2e"]
+
+[[actions]]
+id = "verify.instance"
+name = "验证正式程序的启动、刷新和配对入口"
+desc = "在独立目录构建 Windows 程序。用空列表检查进程、鉴权、刷新、配对表单和清理。需要 Chromium 无头浏览器。脱敏报告保存在 ssh-easy-link/artifacts/verify/。不访问个人主机。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "verify:instance"]
+
+[[actions]]
+id = "verify.ssh"
+name = "验证 SSH 协议、配对流程和故障恢复"
+desc = "在独立目录构建 Windows 程序。使用系统 OpenSSH 客户端和内存服务端，串行验证配对、重连与故障。报告保存在 ssh-easy-link/artifacts/verify/。不连接真实远端。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "verify"]
+
+[[actions]]
+id = "verify.release"
+name = "运行 Windows 发布验收"
+desc = "每轮独立构建三平台程序和端到端测试程序，依次执行 Go、M1–M5、浏览器、正式实例与 SSH 协议测试，核对 Windows 程序摘要。需要本机 sshd 在回环端口 22 提供 Ed25519 主机密钥和 Chromium 无头浏览器。失败即停。报告保存在 ssh-easy-link/artifacts/verify/。不签名、不发布。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "verify:release"]
+
+[[actions]]
+id = "gate.delivery"
+name = "从 Git 暂存区检查交付入口"
+desc = "从 Git 暂存区检出临时副本。检查 run 可执行位、入口依赖、必需文件、16 个动作和引用的 npm 命令。缺失即失败，结束后清理副本。不构建、不提交。"
+kind = "gate"
+run = ["node", "scripts/run/delivery.mjs"]

@@ -550,6 +550,10 @@ if (path.resolve(process.argv[1] || '') === path.resolve(SCRIPT_FILE)) {
   const isFullCheck = isPreCommit || process.argv.includes('--check');
   try {
     assertStaticGuardrails({ includeStagedDiff: isPreCommit });
+    if (isPreCommit) {
+      const gate = spawnSync(process.execPath, ['scripts/run/delivery.mjs'], { cwd: REPO_ROOT, stdio: 'inherit', windowsHide: true });
+      if (gate.status !== 0) throw new Error('暂存区交付入口检查失败。');
+    }
     if (isFullCheck) {
       runCompilerChecks();
     }

@@ -11,16 +11,19 @@
 
 ## Windows 本地回归
 
-准备 Windows x64、Git、Node.js 22.12 或更高版本、npm、Go 1.27.4 和系统 OpenSSH 客户端。在仓库根目录安装依赖和无头浏览器。
+准备 Windows x64、Git、Node.js 22.13 或更高的 22.x 版本、npm、Go 1.27.4 和系统 OpenSSH 客户端。在仓库根目录安装依赖和无头浏览器。
 
 ```powershell
 npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
 npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
 ```
 
-- 检查网页能否正常使用，运行 `node ssh-easy-link/scripts/verify-instance.mjs`。它在隔离实例中从空列表打开配对页，核对未提交连接，并在退出后保留脱敏报告。
-- 配对快测运行 `npm --prefix ssh-easy-link run verify`。它使用内存中的 SSH 服务端，无需启动本机 `sshd`。
-- 发布前运行 `npm --prefix ssh-easy-link run verify:release`。本机 `sshd` 须在回环端口 22 提供 Ed25519 主机密钥。命令依次执行 Go 与 M1–M5 测试、Playwright 端到端测试和配对快测。任一步失败即停止。
+- 检查网页能否正常使用，运行 `.\run.cmd verify.instance`。它在隔离实例中从空列表刷新并打开配对页，核对未提交连接，并在退出后保留脱敏报告。
+- 配对快测运行 `.\run.cmd verify.ssh`。它使用内存中的 SSH 服务端，无需启动本机 `sshd`。
+- 发布前运行 `.\run.cmd verify.release`。本机 `sshd` 须在回环端口 22 提供 Ed25519 主机密钥。命令依次执行 Go 与 M1–M5 测试、Playwright 端到端测试、正式程序的启动与刷新和配对快测。任一步失败即停止。
+
+- 提交前运行 `.\run.cmd gate.delivery`，确认 Git 暂存区包含启动和验收所需的入口及依赖。每轮验收使用独立的程序目录。报告写入 `ssh-easy-link/artifacts/verify/`。
+- 试用时运行 `.\run.cmd prod.web`。仅替换同程序路径、同数据目录的空闲试用实例。启动日志不含登录令牌。
 
 以上命令均不验证虚拟机或真实远端主机。查看[按功能选择验收步骤](.agents/skills/verify-ssh-easy-link/features/README.md)和[配对报告与单项复跑方法](.agents/skills/verify-ssh-easy-link/SKILL.md#drive)。
 

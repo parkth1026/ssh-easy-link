@@ -1,3 +1,4 @@
+import { dist as DIST, production } from './dist.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,8 +7,7 @@ import { assertStaticGuardrails, findGoBinary } from './guardrails.mjs';
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(PACKAGE, '..');
-const DIST = path.join(PACKAGE, 'dist');
-const LOCK = path.join(DIST, '.build.lock');
+const LOCK = path.join(production, '.build.lock');
 const WEB_ENTRY = path.join(PACKAGE, 'web', 'index.html');
 const EMBED_DIST = path.join(PACKAGE, 'internal', 'web', 'dist');
 const SOURCE_DIRS = ['cmd', 'internal', 'web'].map(d => path.join(PACKAGE, d));
@@ -97,7 +97,7 @@ function buildWeb() {
 }
 
 function buildGo(go, goos, goarch, out, ldflags, tags = '') {
-  const args = ['build', '-trimpath'];
+  const args = ['build', '-trimpath', '-buildvcs=false'];
   if (tags) args.push('-tags', tags);
   args.push('-ldflags', ldflags, '-o', out, './cmd/ssh-easy-link');
   const r = spawnSync(go, args, {

@@ -1,7 +1,7 @@
+import { ensureE2EBinary } from '../binary.mjs';
 import { test as base, expect } from '@playwright/test';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -46,27 +46,7 @@ const DEFAULT_FP = {
 };
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const E2E_EXE = path.join(PACKAGE, 'dist', process.platform === 'win32' ? 'ssh-easy-link-e2etest.exe' : 'ssh-easy-link-e2etest');
 const URL_LINE = /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]+$/;
-
-let builtOnce = false;
-
-function ensureE2EBinary() {
-  if (builtOnce && fsSync.existsSync(E2E_EXE)) return E2E_EXE;
-  const r = spawnSync(process.execPath, [path.join(PACKAGE, 'scripts', 'build.mjs'), '--e2etest'], {
-    cwd: PACKAGE,
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  if (r.status !== 0) {
-    throw new Error(`构建 e2etest 二进制失败（退出码 ${r.status}）：\n${r.stderr || r.stdout}`);
-  }
-  if (!fsSync.existsSync(E2E_EXE)) {
-    throw new Error(`缺少 ${E2E_EXE}：scripts/build.mjs --e2etest 未产出测试二进制。`);
-  }
-  builtOnce = true;
-  return E2E_EXE;
-}
 
 const row = (Stage, State, Detail) => ({ Stage, State, Detail });
 const report = (action, executed, rows, meta = {}) => ({

@@ -1,8 +1,8 @@
+import { ensureE2EBinary } from '../binary.mjs';
 import { test as base, expect } from '@playwright/test';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +37,6 @@ export const QUICK = [
 ];
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const E2E_EXE = path.join(PACKAGE, 'dist', process.platform === 'win32' ? 'ssh-easy-link-e2etest.exe' : 'ssh-easy-link-e2etest');
 const URL_LINE = /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]+$/;
 
 const FINAL_FORMATS = [
@@ -49,20 +48,6 @@ const BOOTSTRAP_FORMATS = [
   'CanIncludeInClipboardHistory=0',
   'CanUploadToCloudClipboard=0',
 ];
-
-let builtOnce = false;
-
-function ensureE2EBinary() {
-  if (!builtOnce || !existsSync(E2E_EXE)) {
-    execFileSync(process.execPath, [path.join(PACKAGE, 'scripts', 'build.mjs'), '--e2etest'], {
-      cwd: PACKAGE,
-      stdio: 'pipe',
-      windowsHide: true,
-    });
-    builtOnce = true;
-  }
-  return E2E_EXE;
-}
 
 export const row = (Stage, State, Detail, Remedy) => ({
   Stage,

@@ -28,6 +28,7 @@ let verifiedBuild = false;
 export function ensureBuiltExe() {
   if (verifiedBuild && fs.existsSync(EXE)) return EXE;
   const needsBuild = !fs.existsSync(EXE) || fs.statSync(EXE).mtimeMs < newestMtime();
+  if (needsBuild && process.env.SSH_EASY_LINK_TEST_RUN) throw new Error('本轮验收程序缺失或已过期');
   if (needsBuild) {
     const r = spawnSync(process.execPath, [path.join(PACKAGE, 'scripts', 'build.mjs')], {
       cwd: PACKAGE,

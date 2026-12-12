@@ -1,3 +1,4 @@
+import { dist } from '../../scripts/dist.mjs';
 // Shared test helpers. Every test runs against a sandbox: a temp folder acts as ~ (with .ssh) and as the data/backup
 // folder, so the developer's real ~/.ssh, sshd_config, firewall and services are never touched.
 import { spawn, spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 export const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPO = path.resolve(PACKAGE, '..');
-export const EXE = path.join(PACKAGE, 'dist', 'ssh-easy-link.exe');
+export const EXE = path.join(dist, 'ssh-easy-link.exe');
 export const FIXTURES = path.join(REPO, '.aes-workflow', 'grilling', '2026-12-09-easy-link-ui', '3-contract', 'fixtures');
 export const FAKE_SSH = path.join(PACKAGE, 'tests', 'm1', 'fake-ssh.mjs');
 const SYSTEM_OPENSSH = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH');
