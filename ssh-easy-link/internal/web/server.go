@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
@@ -38,6 +39,7 @@ const (
 )
 
 type Config struct {
+	trialID      string
 	DataDir      string
 	Adapter      Adapter
 	Assets       fs.FS
@@ -48,6 +50,7 @@ type Config struct {
 }
 
 type ownerRecord struct {
+	PID   int    `json:"pid,omitempty"`
 	Port  int    `json:"port"`
 	Token string `json:"token"`
 }
@@ -68,6 +71,7 @@ func (w *sessionWatcher) cancel() {
 }
 
 type Server struct {
+	trialID       string
 	port          int
 	token         string
 	origin        string
@@ -105,12 +109,23 @@ func Run(out io.Writer) int {
 	if os.Getenv("SSH_EASY_LINK_NO_BROWSER") == "1" {
 		openBrowser = func(string) error { return nil }
 	}
-	srv, reusedURL, err := StartOrReuse(Config{
+	cfg := Config{
 		DataDir:     paths.Data,
 		Adapter:     defaultAdapter(),
 		Assets:      distFS,
 		OpenBrowser: openBrowser,
-	})
+	}
+	if os.Getenv("SSH_EASY_LINK_TRIAL") == "1" {
+		exe, err := os.Executable()
+		if err != nil {
+			return 1
+		}
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		cfg.trialID = fmt.Sprintf("%x", sha256.Sum256([]byte(exe)))
+	}
+	srv, reusedURL, err := StartOrReuse(cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		return 1
@@ -157,6 +172,9 @@ func StartOrReuse(cfg Config) (*Server, string, error) {
 	}
 
 	instanceDir := filepath.Join(cfg.DataDir, "web-instance")
+	if cfg.trialID != "" {
+		instanceDir += "-" + cfg.trialID
+	}
 	if err := engine.PreparePrivateDir(instanceDir); err != nil {
 		return nil, "", err
 	}
@@ -170,7 +188,7 @@ func StartOrReuse(cfg Config) (*Server, string, error) {
 	if !acquired {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			if reusedURL, ok := probeExistingInstance(recordPath); ok {
+			if reusedURL, ok := probeExistingInstance(recordPath, cfg.trialID); ok {
 				if err := cfg.OpenBrowser(reusedURL); err != nil {
 					return nil, "", err
 				}
@@ -220,6 +238,7 @@ func startOwned(cfg Config, recordPath string, releaseLock func()) (*Server, err
 	launchURL := fmt.Sprintf("%s/#t=%s", origin, token)
 
 	s := &Server{
+		trialID:      cfg.trialID,
 		port:         port,
 		token:        token,
 		origin:       origin,
@@ -243,19 +262,24 @@ func startOwned(cfg Config, recordPath string, releaseLock func()) (*Server, err
 		IdleTimeout:       65 * time.Second,
 	}
 
-	go func() {
-		if serveErr := s.httpServer.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-			s.Stop()
-		}
-	}()
-
 	if recordPath != "" {
-		if err := writeOwnerRecordAtomic(recordPath, ownerRecord{Port: port, Token: token}); err != nil {
+		rec := ownerRecord{Port: port, Token: token}
+		if cfg.trialID != "" {
+			rec.PID = os.Getpid()
+		}
+		if err := writeOwnerRecordAtomic(recordPath, rec); err != nil {
+			_ = ln.Close()
 			s.Stop()
 			return nil, err
 		}
 		s.recordCreated = true
 	}
+
+	go func() {
+		if serveErr := s.httpServer.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			s.Stop()
+		}
+	}()
 
 	s.mu.Lock()
 	s.scheduleIdleLocked()
@@ -526,20 +550,25 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch escapedPath {
-	case "/api/me/shell":
-		switch r.Method {
-		case http.MethodGet:
-			writeWebResponse(w, engine.WebTerminalPreference(nil))
-		case http.MethodPost:
-			writeWebResponse(w, engine.WebTerminalPreference(body))
-		default:
-			writeWebResponse(w, engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil))
-		}
-		return
 	case "/api/instance":
 		switch r.Method {
 		case http.MethodGet, http.MethodPost:
 			if r.Method == http.MethodPost {
+				if id := r.Header.Get("X-Replace-Trial"); id != "" {
+					s.mu.Lock()
+					allowed := s.trialID != "" && id == s.trialID+"."+strconv.Itoa(os.Getpid()) && s.pending == 0 && !s.stopped
+					if allowed {
+						s.stopped = true
+					}
+					s.mu.Unlock()
+					if !allowed {
+						w.WriteHeader(http.StatusConflict)
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+					go s.Stop()
+					return
+				}
 				s.touchLaunch()
 			}
 			writeWebResponse(w, engine.WebJSON(200, map[string]any{
@@ -572,13 +601,12 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	call, immediate := matchAdapterRoute(r.Method, escapedPath, r.URL.Query(), body)
-	if immediate != nil {
-		writeWebResponse(w, *immediate)
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	call.Context = r.Context()
-	s.mu.Lock()
 	s.pending++
 	if len(s.sessions) == 0 {
 		s.scheduleIdleLocked()
@@ -594,6 +622,24 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 
+	switch escapedPath {
+	case "/api/me/shell":
+		switch r.Method {
+		case http.MethodGet:
+			writeWebResponse(w, engine.WebTerminalPreference(nil))
+		case http.MethodPost:
+			writeWebResponse(w, engine.WebTerminalPreference(body))
+		default:
+			writeWebResponse(w, engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil))
+		}
+		return
+	}
+	call, immediate := matchAdapterRoute(r.Method, escapedPath, r.URL.Query(), body)
+	if immediate != nil {
+		writeWebResponse(w, *immediate)
+		return
+	}
+	call.Context = r.Context()
 	writeWebResponse(w, s.adapter.Dispatch(*call))
 }
 
@@ -1027,7 +1073,7 @@ var probeHTTPClient = &http.Client{
 	},
 }
 
-func probeExistingInstance(recordPath string) (string, bool) {
+func probeExistingInstance(recordPath, trialID string) (string, bool) {
 	f, err := openRegularNoFollow(recordPath)
 	if err != nil {
 		return "", false
@@ -1055,6 +1101,9 @@ func probeExistingInstance(recordPath string) (string, bool) {
 		return "", false
 	}
 	req.Header.Set("X-Token", rec.Token)
+	if trialID != "" {
+		req.Header.Set("X-Replace-Trial", trialID+"."+strconv.Itoa(rec.PID))
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := probeHTTPClient.Do(req)
 	if err != nil {
@@ -1064,7 +1113,7 @@ func probeExistingInstance(recordPath string) (string, bool) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 	}()
-	if resp.StatusCode != http.StatusOK {
+	if trialID != "" || resp.StatusCode != http.StatusOK {
 		return "", false
 	}
 	var ack struct {

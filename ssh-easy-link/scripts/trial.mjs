@@ -10,7 +10,6 @@ const URL_RX = /^http:\/\/127\.0\.0\.1:(\d+)\/#t=[A-Za-z0-9_-]+$/;
 
 const hold = process.argv.includes('--hold');
 const noBrowser = process.argv.includes('--no-browser');
-const isSandboxed = Boolean(process.env.SSH_EASY_LINK_DATA || process.env.SSH_EASY_LINK_HOME);
 
 function resolveTargetBinary() {
   if (process.platform === 'win32') return path.join(DIST_DIR, 'ssh-easy-link.exe');
@@ -31,18 +30,6 @@ function ensureFreshBuild() {
   }
 }
 
-function stopStaleInstances() {
-  if (isSandboxed) return;
-  if (process.platform === 'win32') {
-    spawnSync('taskkill.exe', ['/F', '/IM', 'ssh-easy-link.exe'], {
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-  } else {
-    spawnSync('pkill', ['-f', resolveTargetBinary()], { stdio: 'ignore' });
-  }
-}
-
 ensureFreshBuild();
 const exe = resolveTargetBinary();
 if (!fs.existsSync(exe)) {
@@ -50,9 +37,7 @@ if (!fs.existsSync(exe)) {
   process.exit(1);
 }
 
-stopStaleInstances();
-
-const env = { ...process.env };
+const env = { ...process.env, SSH_EASY_LINK_TRIAL: '1' };
 if (noBrowser) {
   env.SSH_EASY_LINK_NO_BROWSER = '1';
 } else {
@@ -64,18 +49,16 @@ const child = spawn(exe, [], {
   env,
   detached: !hold,
   windowsHide: true,
-  stdio: ['ignore', 'pipe', 'pipe'],
+  stdio: ['ignore', 'pipe', 'ignore'],
 });
 
 const launchUrl = await new Promise((resolve, reject) => {
   let stdoutBuf = '';
-  let stderrBuf = '';
   const timer = setTimeout(() => {
-    reject(new Error(`启动超时（15s），未收到本地回环地址。\nstderr: ${stderrBuf}`));
+    reject(new Error(`启动超时（15s），未收到本地回环地址。`));
   }, 15_000);
 
   child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
   child.stdout.on('data', chunk => {
     stdoutBuf += chunk;
     for (const rawLine of stdoutBuf.split(/\r?\n/)) {
@@ -87,16 +70,13 @@ const launchUrl = await new Promise((resolve, reject) => {
       }
     }
   });
-  child.stderr.on('data', chunk => {
-    stderrBuf += chunk;
-  });
   child.on('error', err => {
     clearTimeout(timer);
     reject(err);
   });
   child.on('exit', code => {
     clearTimeout(timer);
-    reject(new Error(`进程提前退出（code=${code}）。\nstdout: ${stdoutBuf}\nstderr: ${stderrBuf}`));
+    reject(new Error(`进程提前退出（code=${code}）。`));
   });
 });
 
@@ -113,7 +93,6 @@ console.log(
     ready: true,
     pid: child.pid,
     origin: parsed.origin,
-    url: launchUrl,
   }),
 );
 
@@ -125,9 +104,8 @@ if (hold) {
   };
   process.on('SIGINT', forwardStop);
   process.on('SIGTERM', forwardStop);
-  await new Promise(resolve => child.on('exit', resolve));
+  if (child.exitCode === null && child.signalCode === null) await new Promise(resolve => child.once('exit', resolve));
 } else {
   child.stdout.destroy();
-  child.stderr.destroy();
   child.unref();
 }

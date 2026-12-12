@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -768,5 +769,58 @@ func TestM4LocalAndBackupRoutesAndEscapedFingerprint(t *testing.T) {
 	badDelete, _ := apiCall(t, baseURL, http.MethodDelete, escapedDelete, tok, "[]", nil)
 	if badDelete.StatusCode != http.StatusBadRequest {
 		t.Fatalf("DELETE non-object JSON status=%d, want 400", badDelete.StatusCode)
+	}
+}
+
+func TestTrialReplacementScope(t *testing.T) {
+	dir := t.TempDir()
+	start := func(id string) *Server {
+		t.Helper()
+		srv, _, err := StartOrReuse(Config{DataDir: dir, trialID: id, Assets: testAssets()})
+		if err != nil || srv == nil {
+			t.Fatalf("start %q: %v", id, err)
+		}
+		t.Cleanup(srv.Stop)
+		return srv
+	}
+	normal, first, other := start(""), start("one"), start("two")
+	reject := func(srv *Server, id string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, srv.origin+"/api/instance", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Token", srv.token)
+		req.Header.Set("X-Replace-Trial", id)
+		resp, err := probeHTTPClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusConflict {
+			t.Fatalf("replacement returned %d", resp.StatusCode)
+		}
+	}
+	id := "one." + strconv.Itoa(os.Getpid())
+	reject(normal, id)
+	reject(other, id)
+	reject(first, "one.0")
+	first.mu.Lock()
+	first.pending++
+	first.mu.Unlock()
+	reject(first, id)
+	first.mu.Lock()
+	first.pending--
+	first.mu.Unlock()
+	next := start("one")
+	select {
+	case <-first.doneCh:
+	case <-time.After(time.Second):
+		t.Fatal("old trial still running")
+	}
+	for _, srv := range []*Server{normal, other, next} {
+		if u, ok := probeExistingInstance(srv.recordPath, ""); !ok || u != srv.URL() {
+			t.Fatal("unrelated instance interrupted")
+		}
 	}
 }

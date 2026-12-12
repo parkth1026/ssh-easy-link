@@ -182,7 +182,9 @@ test('scripts/trial.mjs 在沙箱模式下自动增量构建、完成回环首�
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    childExitPromise = new Promise(resolve => child.on('exit', resolve));
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
+    childExitPromise = new Promise(resolve => child.on('close', resolve));
     const readyJson = await waitFor(
       new Promise((resolve, reject) => {
         let buf = '';
@@ -204,7 +206,7 @@ test('scripts/trial.mjs 在沙箱模式下自动增量构建、完成回环首�
     );
     launchedPid = readyJson.pid;
     expect(readyJson.ready).toBe(true);
-    expect(readyJson.url.includes('/#t=')).toBe(true);
+    expect('url' in readyJson).toBe(false);
 
     const probe = await fetch(`${readyJson.origin}/`);
     expect(probe.status).toBe(200);
@@ -213,6 +215,7 @@ test('scripts/trial.mjs 在沙箱模式下自动增量构建、完成回环首�
     } catch {}
     child.kill();
     await waitFor(childExitPromise, 5_000, 'trial.mjs --hold 退出超时');
+    expect(output.includes('#t=')).toBe(false);
   } finally {
     if (launchedPid) {
       try {
