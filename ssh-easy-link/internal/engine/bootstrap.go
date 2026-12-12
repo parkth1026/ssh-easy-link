@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"os"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -24,10 +26,54 @@ func utf16UnitCount(s string) int {
 	return n
 }
 
+func preferredBootstrapClientIP() string {
+	if override := strings.TrimSpace(os.Getenv("SSH_EASY_LINK_TEST_CLIENT_IP")); override != "" {
+		if strings.EqualFold(override, "none") {
+			return ""
+		}
+		if isV4(override) {
+			return override
+		}
+	}
+	if sandboxDir := localSandboxDir(); sandboxDir != "" {
+		st, err := loadOrInitSandboxState(sandboxDir)
+		if err != nil {
+			return ""
+		}
+		for _, item := range st.IPs {
+			if item.Preferred && isV4(item.Addr) {
+				return item.Addr
+			}
+		}
+		for _, item := range st.IPs {
+			if isV4(item.Addr) {
+				return item.Addr
+			}
+		}
+		return ""
+	}
+	for _, item := range classifyLocalIPs() {
+		if item.Preferred && isV4(item.Addr) {
+			return item.Addr
+		}
+	}
+	if routed := probeOutboundSourceIP(); isV4(routed) {
+		return routed
+	}
+	return ""
+}
+
 func BuildBootstrap(targetOS string, port int) (BootstrapPayload, *WebResponse) {
+	return BuildBootstrapWithClient(targetOS, port, preferredBootstrapClientIP())
+}
+
+func BuildBootstrapWithClient(targetOS string, port int, clientIP string) (BootstrapPayload, *WebResponse) {
 	if port < 1 || port > 65535 {
 		res := WebInvalid("port", "端口范围 1–65535。")
 		return BootstrapPayload{}, &res
+	}
+	if !isV4(clientIP) {
+		clientIP = ""
 	}
 	switch targetOS {
 	case "macos":
@@ -36,7 +82,7 @@ func BuildBootstrap(targetOS string, port int) (BootstrapPayload, *WebResponse) 
 			Shell: "macos",
 		}, nil
 	case "windows":
-		text := buildWindowsBootstrap(port)
+		text := buildWindowsBootstrap(port, clientIP)
 		return BootstrapPayload{
 			Kind:   "command",
 			Shell:  "windows",
@@ -44,7 +90,7 @@ func BuildBootstrap(targetOS string, port int) (BootstrapPayload, *WebResponse) 
 			Length: utf16UnitCount(text),
 		}, nil
 	case "linux":
-		text := buildLinuxBootstrap(port)
+		text := buildLinuxBootstrap(port, clientIP)
 		return BootstrapPayload{
 			Kind:   "command",
 			Shell:  "linux",
@@ -68,39 +114,48 @@ func WebGetBootstrap(targetOS string, port int) WebResponse {
 // Dual-shell (cmd.exe + Windows PowerShell 5.1 + pwsh 7) single-line command (< 2000 chars):
 // zero '$', '%', '`', and inner '"' so cmd.exe and PowerShell receive identical script bytes
 // without triggering the Win10 PSReadLine multi-line paste crash.
-func buildWindowsBootstrap(port int) string {
+func buildWindowsBootstrap(port int, clientIP string) string {
 	p := strconv.Itoa(port)
 	portSuffix := ""
 	if port != 22 {
 		portSuffix = ":" + p
 	}
-	inner := "sv ErrorActionPreference Stop;" +
-		"function g{gv (gv args -v)[0] -v};" +
-		"if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544)){Write-Host '需管理员运行!' -f 12;exit 1};" +
-		"if(!(gsv sshd -ea 0)){Write-Host '安装OpenSSH' -f 11;[void](Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0)};" +
-		"sasv sshd -ea 0;spsv sshd -Force -ea 0;" +
-		"sv n ([Environment]::NewLine);sv d (''+[char]36+1);" +
-		`sv c ([Environment]::GetFolderPath(35)+'\ssh\sshd_config');sv b ((g c)+'.ssh-link-bak');` +
-		"function w{[IO.File]::WriteAllText((g c),(g t),[Text.UTF8Encoding]::new(0))};" +
+	routeExpr := ""
+	if clientIP != "" {
+		routeExpr = "(Find-NetRoute -Re " + clientIP + " -ea 0).IPAddress;"
+	}
+	inner := "sv ErrorActionPreference 1;sal p Write-Host;" +
+		"function g{echo (gv args -v|gv -v)};" +
+		"if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544)){p '需管理员!' -f 12;exit 1};" +
+		"if(!(gsv sshd -ea 0)){p '安装OpenSSH' -f 11;[void](Add-WindowsCapability -Onl -N OpenSSH.Server~~~~0.0.1.0)};" +
+		"sasv sshd -ea 0;spsv sshd -Fo -ea 0;" +
+		"sv n ([Environment]::NewLine);sv d (''+[char]36+1);sv k PasswordAuthentication;sv a AuthenticationMethods;" +
+		`sv c ((gc env:ProgramData)+'\ssh\sshd_config');sv b ((g c)+'.ssh-link-bak');` +
+		"function w{[IO.File]::WriteAllText((g c),(g t))};" +
 		"if(!(Test-Path (g b))){cp (g c) (g b)};" +
-		"sv t ([IO.File]::ReadAllText((g c)));" +
+		"sv t (''+(gc -Raw (g c)));" +
 		"sv h ((g t)-match'(?m)^# ssh-link temp-(password|disabled):');" +
-		`sv t (((g t)-replace'(?m)^# ssh-link temp-password:.*\r?\n[ \t]*PasswordAuthentication.*(\r?\n[ \t]*AuthenticationMethods.*)?(\r?\n|\z)|^# BEGIN WINDOWS-SSH-(LINK|WIZARD)\r?\n[\s\S]*?^# END WINDOWS-SSH-\3\r?\n?','')-replace'(?m)^# ssh-link temp-disabled: ','');` +
+		`sv t (((g t)-replace('(?m)^# ssh-link temp-password:(.*\r?\n[ \t]*('+(g k)+'|'+(g a)+')\b.*)+(\r?\n)?|^# BEGIN (WINDOWS-SSH-(LINK|WIZARD))\r?\n[\s\S]*?^# END \4\r?\n?'),'')-replace'(?m)^# ssh-link temp-disabled: ','');` +
 		"sv t (('# BEGIN WINDOWS-SSH-LINK','Port " + p + "','PubkeyAuthentication yes','# END WINDOWS-SSH-LINK',(g t))-join(g n));" +
-		`if((g h)-or((g t)-match'(?m)^[ \t]*(PasswordAuthentication\s+no\b|AuthenticationMethods\s+(?!any\b)\S)')){` +
-		`sv t (('# ssh-link temp-password: auto','PasswordAuthentication yes','AuthenticationMethods any',((g t)-replace'(?m)^([ \t]*(PasswordAuthentication|AuthenticationMethods)\s+\S[^\r\n]*)',('# ssh-link temp-disabled: '+(g d))))-join(g n))};` +
-		"w;sv r WindowsSshLink-Any-" + p + ";if(!(Get-NetFirewallRule (g r) -ea 0)){[void](New-NetFirewallRule -Name (g r) -DisplayName (g r) -Protocol TCP -LocalPort " + p + ")};" +
-		"function s{Set-Service sshd -StartupType Automatic;Restart-Service sshd -Force};" +
-		`try{s}catch{sv t ((g t)-replace'(?m)^([ \t]*ListenAddress\s+\S[^\r\n]*)',('# ssh-link stale: '+(g d)));w;s};` +
-		"Write-Host ('地址: '+(@(gip -ea 0|? IPv4DefaultGateway;gip -ea 0).IPv4Address.IPAddress|? Length)[0]+'" + portSuffix + " 账号: '+[Environment]::UserName) -f 10"
+		`if((g h)-or((g t)-match('(?m)^[ \t]*('+(g k)+'\s+no\b|'+(g a)+'\s+(?!any\b)\S)'))){` +
+		`sv t (('# ssh-link temp-password: auto',((g k)+' yes'),((g a)+' any'),((g t)-replace('(?m)^([ \t]*('+(g k)+'|'+(g a)+')\s+\S.*)'),('# ssh-link temp-disabled: '+(g d))))-join(g n))};` +
+		"w;sv r WindowsSshLink-Any-" + p + ";if(!(Get-NetFirewallRule (g r) -ea 0)){[void](New-NetFirewallRule -N (g r) -Disp (g r) -Prot TCP -LocalP " + p + ")};" +
+		"function s{Set-Service sshd -ST 2;spsv sshd -Fo -ea 0;sasv sshd};" +
+		`try{s}catch{sv t ((g t)-replace'(?m)^([ \t]*ListenAddress\s+\S.*)',('# ssh-link stale: '+(g d)));w;s};` +
+		"sv i @(gip -ea 0);" +
+		"p ('地址: '+((@(" + routeExpr + "@(g i|? IPv4DefaultGateway;g i|? InterfaceAlias -notmatch 'vEthernet|WSL|Docker|VMnet|Loopback').IPv4Address.IPAddress)-notmatch'^1(27|69\\.254)\\.'|? Length|select -u)-join'" + portSuffix + " / ')+'" + portSuffix + " 账号: '+[Environment]::UserName) -f 10"
 	return `powershell -nop -ep Bypass -c "` + inner + `"`
 }
 
-func buildLinuxBootstrap(port int) string {
+func buildLinuxBootstrap(port int, clientIP string) string {
 	p := strconv.Itoa(port)
 	portSuffix := ""
 	if port != 22 {
 		portSuffix = ":" + p
+	}
+	routeStep := ""
+	if clientIP != "" {
+		routeStep = `add_ip $(ip -4 route get ` + clientIP + ` 2>/dev/null | sed -n "s/.* src \([0-9.]*\).*/\1/p" || true); `
 	}
 	inner := `set -e; ` +
 		`if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then ` +
@@ -131,9 +186,13 @@ func buildLinuxBootstrap(port int) string {
 		`(systemctl enable ssh >/dev/null 2>&1 || systemctl enable sshd >/dev/null 2>&1 || true); ` +
 		`(systemctl restart ssh || systemctl restart sshd); ` +
 		`else (service ssh restart || service sshd restart); fi; ` +
-		`set -- $(hostname -I 2>/dev/null || true); ip=$1; ` +
-		`[ -n "$ip" ] || ip=$(ip -4 addr show scope global 2>/dev/null | sed -n "s/.*inet \([0-9.]*\)\/.*/\1/p" | head -n 1); ` +
+		`ips=""; ` +
+		`add_ip() { for a in "$@"; do case "$a" in ""|*:*|127.*|169.254.*) continue ;; esac; case " $ips " in *" $a` + portSuffix + ` "*) ;; *) ips="${ips:+$ips / }$a` + portSuffix + `" ;; esac; done; }; ` +
+		routeStep +
+		`for d in $(ip -4 route show default 2>/dev/null | sed -n "s/.* dev \([^ ]*\).*/\1/p" || true); do add_ip $(ip -4 -o addr show dev "$d" scope global 2>/dev/null | sed -n "s/.* inet \([0-9.]*\)\/.*/\1/p" || true); done; ` +
+		`add_ip $(ip -4 -o addr show scope global 2>/dev/null | while read -r _ d _ a _; do case "$d" in docker*|br-*|virbr*|veth*|cni*|podman*|lxcbr*) continue ;; esac; echo "${a%%/*}"; done || true); ` +
+		`[ -n "$ips" ] || add_ip $(hostname -I 2>/dev/null || hostname -i 2>/dev/null || true); ` +
 		`u=${SUDO_USER:-$(whoami)}; ` +
-		`printf "\033[32m地址: %s` + portSuffix + ` 账号: %s\033[0m\n" "$ip" "$u"`
+		`printf "\033[32m地址: %s 账号: %s\033[0m\n" "$ips" "$u"`
 	return "sudo sh -c '" + inner + "'"
 }

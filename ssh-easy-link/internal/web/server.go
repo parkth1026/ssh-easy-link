@@ -761,11 +761,15 @@ func matchPairRoute(method, escapedPath string, query url.Values, body map[strin
 				call, errResp := invalidRouteField("port", "端口范围 1–65535。")
 				return call, errResp, true
 			}
+			probeBody := map[string]any{"ip": ipParam, "port": portNum}
+			if userParam := strings.TrimSpace(query.Get("user")); userParam != "" {
+				probeBody["user"] = userParam
+			}
 			return &AdapterCall{
 				Op:     OpProbeReady,
 				Method: method,
 				Path:   escapedPath,
-				Body:   map[string]any{"ip": ipParam, "port": portNum},
+				Body:   probeBody,
 			}, nil, true
 		}
 	}

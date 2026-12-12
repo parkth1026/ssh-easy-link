@@ -21,7 +21,7 @@ import {
   useModalDialogLifecycle,
 } from './DialogFields';
 import { Icon, type IconName } from './icons';
-import { parsePortToken } from './pairHelpers';
+import { deriveSubnetExamples, parsePortToken } from './pairHelpers';
 import type {
   AppErrorBanner,
   EngineReport,
@@ -309,6 +309,7 @@ function extractApiFieldError(error: unknown): {
 function PeersScopeFields({
   peerMode,
   peersText,
+  peersPlaceholder,
   fieldError,
   applying,
   onPeerModeChange,
@@ -316,6 +317,7 @@ function PeersScopeFields({
 }: {
   peerMode: PeerScopeMode;
   peersText: string;
+  peersPlaceholder: string;
   fieldError: string;
   applying: boolean;
   onPeerModeChange: (mode: PeerScopeMode) => void;
@@ -351,7 +353,7 @@ function PeersScopeFields({
           fieldKey="peers"
           label="允许的 IP（逗号分隔）"
           value={peersText}
-          placeholder="192.168.1.27, 192.168.1.40"
+          placeholder={peersPlaceholder}
           error={fieldError}
           disabled={applying}
           onChange={onPeersTextChange}
@@ -427,6 +429,7 @@ function InboundDialogFields({
   keyCount,
   peerMode,
   peersText,
+  peersPlaceholder,
   portText,
   publicKeyText,
   fieldError,
@@ -444,6 +447,7 @@ function InboundDialogFields({
   keyCount: number;
   peerMode: PeerScopeMode;
   peersText: string;
+  peersPlaceholder: string;
   portText: string;
   publicKeyText: string;
   fieldError: string;
@@ -477,6 +481,7 @@ function InboundDialogFields({
         <PeersScopeFields
           peerMode={peerMode}
           peersText={peersText}
+          peersPlaceholder={peersPlaceholder}
           fieldError={fieldError}
           applying={applying}
           onPeerModeChange={onPeerModeChange}
@@ -963,6 +968,7 @@ export function InboundDialog({
           keyCount={local.keys.length}
           peerMode={peerMode}
           peersText={peersText}
+          peersPlaceholder={deriveSubnetExamples(local.ips.map(item => item.addr)).multiPlaceholder}
           portText={portText}
           publicKeyText={publicKeyText}
           fieldError={fieldError}

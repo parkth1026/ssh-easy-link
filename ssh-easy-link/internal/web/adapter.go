@@ -106,11 +106,12 @@ func (engineAdapter) Dispatch(call AdapterCall) engine.WebResponse {
 		return engine.WebGetBootstrap(osVal, portNum)
 	case OpProbeReady:
 		ipVal, _ := call.Body["ip"].(string)
+		userVal, _ := call.Body["user"].(string)
 		portNum := 22
 		if p, ok := engine.ParseBodyPort(call.Body["port"]); ok {
 			portNum = p
 		}
-		return engine.WebProbeReady(call.Context, ipVal, portNum)
+		return engine.WebProbeReady(call.Context, ipVal, portNum, userVal)
 	case OpPairLink:
 		return engine.WebPairLink(call.Body)
 	case OpPairCancel:

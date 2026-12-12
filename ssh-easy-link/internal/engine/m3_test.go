@@ -434,3 +434,59 @@ func TestScrubReportSecretScrubsMetaAndRollbackNeedHonesty(t *testing.T) {
 		t.Fatalf("expected honest WARN + rolledBack=false, got rows=%+v meta=%+v", rWarn.Rows, rWarn.Meta.values)
 	}
 }
+
+func TestScanHostKeysFallsBackWhenKeyscanFailsPostQuantumKex(t *testing.T) {
+	dir := t.TempDir()
+	fakeKeyscan := filepath.Join(dir, "fake-keyscan.mjs")
+	fakeSSH := filepath.Join(dir, "fake-ssh.mjs")
+	const sampleLine = "192.0.2.88 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG5vbmNlRWQyNTUxOUZpeHR1cmVLZXlGb3JUZXN0aW5n\n"
+
+	if err := os.WriteFile(fakeKeyscan, []byte(
+		"process.stderr.write('choose_kex: unsupported KEX method sntrup761x25519-sha512@openssh.com\\n');\nprocess.exit(1);\n",
+	), 0o600); err != nil {
+		t.Fatalf("write fake-keyscan: %v", err)
+	}
+	if err := os.WriteFile(fakeSSH, []byte(
+		"import fs from 'node:fs';\n"+
+			"const opt = process.argv.find(a => a.startsWith('UserKnownHostsFile='));\n"+
+			"if (opt) {\n"+
+			"  const p = opt.slice('UserKnownHostsFile='.length).replace(/^\"|\"$/g, '');\n"+
+			"  fs.writeFileSync(p, "+strconv.Quote(sampleLine)+", 'utf8');\n"+
+			"}\n"+
+			"process.exit(255);\n",
+	), 0o600); err != nil {
+		t.Fatalf("write fake-ssh: %v", err)
+	}
+
+	t.Setenv("SSH_EASY_LINK_SSH_KEYSCAN", fakeKeyscan)
+	t.Setenv("SSH_EASY_LINK_SSH", fakeSSH)
+
+	e := New(CurrentPaths())
+	keys, err := e.scanHostKeysContext(context.Background(), newTarget("worker002", "192.0.2.88", 22, "probe"))
+	if err != nil {
+		t.Fatalf("expected fallback scanHostKeysContext to succeed, got err=%v", err)
+	}
+	if len(keys) != 1 || !strings.HasPrefix(keys[0].Line, "ssh-ed25519 ") {
+		t.Fatalf("unexpected fallback keys: %+v", keys)
+	}
+}
+
+func TestWhoamiMatchesUserSupportsMsysPlusAndDomainFormats(t *testing.T) {
+	cases := []struct {
+		actual   string
+		expected string
+		want     bool
+	}{
+		{"NODE-A\\Administrator", "Administrator", true},
+		{"NODE-A+Administrator", "Administrator", true},
+		{"NODE-A+administrator\r\n", "NODE-A\\Administrator", true},
+		{"CORP+alice", "alice@corp.example", true},
+		{"foo+bar", "foo+bar", true},
+		{"NODE-A+Guest", "Administrator", false},
+	}
+	for _, tc := range cases {
+		if got := whoamiMatchesUser(tc.actual, tc.expected); got != tc.want {
+			t.Fatalf("whoamiMatchesUser(%q, %q) = %v, want %v", tc.actual, tc.expected, got, tc.want)
+		}
+	}
+}

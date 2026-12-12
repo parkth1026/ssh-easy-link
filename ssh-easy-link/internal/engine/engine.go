@@ -739,7 +739,7 @@ func (e *Engine) test(o *Options, t *Target, key string) error {
 		return nil
 	}
 	r.Add("严格主机校验与公钥登录", "PASS", "已通过严格主机校验，并使用公钥完成非交互登录。", "")
-	userMatches := strings.EqualFold(lastSegment(identity.Stdout), lastSegment(t.User))
+	userMatches := whoamiMatchesUser(identity.Stdout, t.User)
 	r.Add("whoami", passFail(userMatches), identity.Stdout, unless(userMatches, "登录账号与预期的 "+t.User+" 不一致。"))
 	machine, err := e.ssh(with(args, "hostname"), 25*time.Second)
 	if err != nil {
@@ -758,6 +758,31 @@ func (e *Engine) test(o *Options, t *Target, key string) error {
 }
 
 func lastSegment(s string) string { return s[strings.LastIndex(s, `\`)+1:] }
+
+// normalizeAccountShortName extracts the short account name across Windows SAM ("HOST\user"),
+// Git Bash / MSYS2 / Cygwin / Winbind ("HOST+user"), and UPN ("user@domain") formats.
+func normalizeAccountShortName(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if idx := strings.LastIndexAny(trimmed, `\+`); idx >= 0 {
+		trimmed = trimmed[idx+1:]
+	}
+	if at := strings.IndexByte(trimmed, '@'); at > 0 {
+		trimmed = trimmed[:at]
+	}
+	return trimmed
+}
+
+func whoamiMatchesUser(actualOutput, expectedUser string) bool {
+	expected := strings.TrimSpace(expectedUser)
+	if expected == "" {
+		return true
+	}
+	actual := strings.TrimSpace(actualOutput)
+	if strings.EqualFold(actual, expected) {
+		return true
+	}
+	return strings.EqualFold(normalizeAccountShortName(actual), normalizeAccountShortName(expected))
+}
 
 func passFail(ok bool) string {
 	if ok {
@@ -1376,17 +1401,9 @@ func (e *Engine) scanHostKeys(t *Target) ([]HostKey, error) {
 	return e.scanHostKeysContext(context.Background(), t)
 }
 
-func (e *Engine) scanHostKeysContext(ctx context.Context, t *Target) ([]HostKey, error) {
-	keyscan, err := findTool("ssh-keyscan")
-	if err != nil {
-		return nil, err
-	}
-	scan, err := e.runner.RunContext(ctx, keyscan, []string{"-p", strconv.Itoa(t.Port), "-T", "5", dialHost(t.Ip)}, 30*time.Second, nil)
-	if err != nil {
-		return nil, err
-	}
+func parseScannedHostKeyLines(text string) ([]HostKey, error) {
 	var keys []HostKey
-	for _, raw := range strings.Split(scan.Stdout, "\n") {
+	for _, raw := range strings.Split(text, "\n") {
 		line := jsTrim(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -1401,6 +1418,58 @@ func (e *Engine) scanHostKeysContext(ctx context.Context, t *Target) ([]HostKey,
 		}
 		if !slices.ContainsFunc(keys, func(k HostKey) bool { return k.Fingerprint == hk.Fingerprint }) {
 			keys = append(keys, HostKey{hk.Line, hk.Fingerprint})
+		}
+	}
+	return keys, nil
+}
+
+// fallbackScanHostKeysViaSSH recovers host keys via ssh.exe StrictHostKeyChecking=accept-new into an isolated
+// temporary known_hosts file when Win11 ssh-keyscan.exe 9.5p2 aborts with "unsupported KEX method sntrup761x25519-sha512@openssh.com"
+// against OpenSSH 9.9+/10.x targets.
+func (e *Engine) fallbackScanHostKeysViaSSH(ctx context.Context, t *Target) ([]HostKey, error) {
+	tempKnown := filepath.Join(os.TempDir(), "ssh-link-scan-"+hex32())
+	defer os.Remove(tempKnown)
+	args := []string{
+		"-F", "none",
+		"-o", "BatchMode=yes",
+		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "HashKnownHosts=no",
+		"-o", "UpdateHostKeys=no",
+		"-o", "UserKnownHostsFile=" + quotePath(tempKnown),
+		"-o", "GlobalKnownHostsFile=" + os.DevNull,
+		"-o", "PreferredAuthentications=none",
+		"-o", "ConnectTimeout=5",
+		"-p", strconv.Itoa(t.Port),
+		"-l", "probe",
+		dialHost(t.Ip),
+		"exit",
+	}
+	if _, err := e.sshContext(ctx, args, 15*time.Second); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(tempKnown)
+	if err != nil {
+		return nil, err
+	}
+	return parseScannedHostKeyLines(string(raw))
+}
+
+func (e *Engine) scanHostKeysContext(ctx context.Context, t *Target) ([]HostKey, error) {
+	keyscan, err := findTool("ssh-keyscan")
+	if err != nil {
+		return nil, err
+	}
+	scan, err := e.runner.RunContext(ctx, keyscan, []string{"-p", strconv.Itoa(t.Port), "-T", "5", dialHost(t.Ip)}, 30*time.Second, nil)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := parseScannedHostKeyLines(scan.Stdout)
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 && ctx.Err() == nil {
+		if fallbackKeys, fbErr := e.fallbackScanHostKeysViaSSH(ctx, t); fbErr == nil && len(fallbackKeys) > 0 {
+			return fallbackKeys, nil
 		}
 	}
 	if len(keys) == 0 {

@@ -143,6 +143,10 @@ func nicTier(ifaceName string, v4 net.IP) int {
 }
 
 func classifyNICAddrs(entries []rawNICAddr) []LocalIP {
+	return classifyNICAddrsWithRoute(entries, "")
+}
+
+func classifyNICAddrsWithRoute(entries []rawNICAddr, outboundIP string) []LocalIP {
 	type candidate struct {
 		addr string
 		tier int
@@ -161,8 +165,27 @@ func classifyNICAddrs(entries []rawNICAddr) []LocalIP {
 		seen[addr] = true
 		candidates = append(candidates, candidate{addr: addr, tier: nicTier(entry.ifaceName, v4)})
 	}
+	rankKey := func(c candidate) (int, int, int) {
+		virtualGroup := 0
+		if c.tier >= 3 {
+			virtualGroup = 1
+		}
+		routeMiss := 1
+		if virtualGroup == 0 && outboundIP != "" && c.addr == outboundIP {
+			routeMiss = 0
+		}
+		return virtualGroup, routeMiss, c.tier
+	}
 	slices.SortStableFunc(candidates, func(a, b candidate) int {
-		return cmp.Compare(a.tier, b.tier)
+		av, ar, at := rankKey(a)
+		bv, br, bt := rankKey(b)
+		if c := cmp.Compare(av, bv); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(ar, br); c != 0 {
+			return c
+		}
+		return cmp.Compare(at, bt)
 	})
 	out := make([]LocalIP, 0, len(candidates))
 	preferredAssigned := false
@@ -195,7 +218,7 @@ func classifyLocalIPs() []LocalIP {
 			}
 		}
 	}
-	return classifyNICAddrs(raw)
+	return classifyNICAddrsWithRoute(raw, probeOutboundSourceIP())
 }
 
 func sandboxStateFile(sandboxDir string) string {

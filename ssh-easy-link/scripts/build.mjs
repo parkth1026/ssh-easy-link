@@ -2,8 +2,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertStaticGuardrails, findGoBinary } from './guardrails.mjs';
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = path.resolve(PACKAGE, '..');
 const DIST = path.join(PACKAGE, 'dist');
 const LOCK = path.join(DIST, '.build.lock');
 const WEB_ENTRY = path.join(PACKAGE, 'web', 'index.html');
@@ -76,14 +78,6 @@ function acquireBuildLock() {
     }
   }
 }
-function findGo() {
-  const onPath = spawnSync('go', ['version'], { encoding: 'utf8', windowsHide: true });
-  if (onPath.status === 0) return 'go';
-  const installed = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Go', 'bin', 'go.exe');
-  if (fs.existsSync(installed)) return installed;
-  throw new Error('找不到 Go 工具链：请安装 Go（winget install GoLang.Go）。');
-}
-
 function buildWeb() {
   if (!fs.existsSync(WEB_ENTRY)) return;
   const viteCli = path.join(PACKAGE, 'node_modules', 'vite', 'bin', 'vite.js');
@@ -115,14 +109,36 @@ function buildGo(go, goos, goarch, out, ldflags, tags = '') {
   if (r.status !== 0) {
     throw new Error(`go build ${goos}/${goarch}${tags ? ` (${tags})` : ''} 失败（退出码 ${r.status}）。`);
   }
+  if (process.platform === 'win32' && goos === 'windows') {
+    spawnSync(out, ['--version'], { stdio: 'ignore', windowsHide: true });
+  }
   console.log(`已生成 ${path.relative(PACKAGE, out)}`);
+}
+
+function ensureGitHooksConfigured() {
+  if (process.env.CI) return;
+  const hooksDir = path.join(REPO_ROOT, '.githooks');
+  const gitMarker = path.join(REPO_ROOT, '.git');
+  if (!fs.existsSync(hooksDir) || !fs.existsSync(gitMarker)) return;
+  const cur = spawnSync('git', ['config', '--get', 'core.hooksPath'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (cur.status === 0 && cur.stdout.trim() === '.githooks') return;
+  spawnSync('git', ['config', '--local', 'core.hooksPath', '.githooks'], {
+    cwd: REPO_ROOT,
+    windowsHide: true,
+  });
 }
 
 const waited = acquireBuildLock();
 try {
+  ensureGitHooksConfigured();
+  assertStaticGuardrails();
   const skipFresh = waited || process.argv.includes('--if-needed');
   const srcMtime = skipFresh ? newestSourceMtime() : 0;
-  const go = findGo();
+  const go = findGoBinary();
 
   const targets = [
     ['windows', 'amd64', path.join(DIST, 'ssh-easy-link.exe'), '-s -w -H=windowsgui', ''],

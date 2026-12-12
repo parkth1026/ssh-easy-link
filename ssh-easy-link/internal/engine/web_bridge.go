@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -399,8 +400,17 @@ func WebGetFingerprint(alias string) WebResponse {
 	return WebJSON(200, fingerprintPayload{Old: oldFP, New: &newFP})
 }
 
+func sanitizeDesktopLaunchError(action string, err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return "本机服务暂时无法处理此请求（" + action + "失败，系统错误码 " + strconv.FormatUint(uint64(errno), 10) + "）。"
+	}
+	return "本机服务暂时无法处理此请求。"
+}
+
 func WebOpenTerminal(alias string) WebResponse {
-	e := New(CurrentPaths())
+	paths := CurrentPaths()
+	e := New(paths)
 	entry, err := e.resolveHost(alias)
 	if err != nil {
 		return webUsageOrInternal(err)
@@ -410,7 +420,7 @@ func WebOpenTerminal(alias string) WebResponse {
 	}
 	sshPath, err := findTool("ssh")
 	if err != nil {
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求（未找到系统 OpenSSH 客户端 ssh）。", nil)
 	}
 	if rec := os.Getenv("SSH_EASY_LINK_FAKE_TERMINAL"); rec != "" {
 		if err := appendLineFile(rec, []byte("ssh "+entry.Alias+"\n")); err != nil {
@@ -418,8 +428,12 @@ func WebOpenTerminal(alias string) WebResponse {
 		}
 		return WebJSON(200, ActionAck{OK: true})
 	}
-	if err := startDetachedTerminal(sshPath, entry.Alias); err != nil {
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+	sshArgs := []string{entry.Alias}
+	if os.Getenv("SSH_EASY_LINK_HOME") != "" {
+		sshArgs = []string{"-F", paths.Config(), "-o", "UserKnownHostsFile=" + quotePath(paths.KnownHosts()), entry.Alias}
+	}
+	if err := startDetachedTerminal(sshPath, sshArgs...); err != nil {
+		return WebError(500, "INTERNAL", sanitizeDesktopLaunchError("启动终端", err), nil)
 	}
 	return WebJSON(200, ActionAck{OK: true})
 }
@@ -478,7 +492,7 @@ func WebOpenSSHFolder() WebResponse {
 		return WebJSON(200, ActionAck{OK: true})
 	}
 	if err := startDetachedExplorer(sshDir); err != nil {
-		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+		return WebError(500, "INTERNAL", sanitizeDesktopLaunchError("打开 SSH 目录", err), nil)
 	}
 	return WebJSON(200, ActionAck{OK: true})
 }
@@ -508,8 +522,11 @@ func OpenDefaultBrowser(rawURL string) error {
 	if err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || !strings.HasPrefix(parsed.Fragment, "t=") {
 		return errors.New("无效的本地网页地址。")
 	}
+	if rec := os.Getenv("SSH_EASY_LINK_FAKE_BROWSER"); rec != "" {
+		return appendLineFile(rec, []byte(rawURL+"\n"))
+	}
 	if !supported {
 		return nil
 	}
-	return startDetachedExplorer(rawURL)
+	return openDefaultBrowserNative(rawURL)
 }

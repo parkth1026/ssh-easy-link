@@ -5,10 +5,14 @@
   "type": "module",
   "description": "让不懂电脑的人把两台电脑用 SSH 连起来：引擎 + --json CLI（Go 单文件程序）",
   "scripts": {
+    "guardrails": "node scripts/guardrails.mjs --check",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/build.mjs && node --test \"tests/m1/*.test.mjs\"",
-    "test:e2e": "playwright test --config playwright.config.mjs"
+    "test:go": "node scripts/test-go.mjs",
+    "test:fast": "node scripts/test-suite.mjs --fast",
+    "test": "node scripts/test-suite.mjs",
+    "test:e2e": "playwright test --config playwright.config.mjs",
+    "trial": "node scripts/trial.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

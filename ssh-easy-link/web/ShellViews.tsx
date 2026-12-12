@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import { PILL_META } from './checks';
 import { Icon } from './icons';
+import { formatHostEndpoint } from './pairHelpers';
 import type {
   AppErrorBanner,
   HostDisplayStatus,
+  HostItem,
   LocalIdentity,
+  QuickCheckResult,
   ThemeMode,
   ToastItem,
   ViewState,
@@ -17,6 +20,112 @@ export function StatusPill({ status }: { status: HostDisplayStatus }) {
       {status === 'checking' && <progress className="spin" aria-label="检查中" />}
       {text}
     </span>
+  );
+}
+
+function resolveSideDotTone(status: HostDisplayStatus): 'ok' | 'bad' | 'warn' | 'checking' | 'idle' {
+  if (status === 'ok' || status === 'port_open') return 'ok';
+  if (status === 'unreachable') return 'bad';
+  if (status === 'auth_failed' || status === 'hostkey_changed') return 'warn';
+  if (status === 'checking') return 'checking';
+  return 'idle';
+}
+
+function SidebarHostRow({
+  host,
+  status,
+  active,
+  onOpenDetail,
+  onOpenTerminal,
+}: {
+  host: HostItem;
+  status: HostDisplayStatus;
+  active: boolean;
+  onOpenDetail: (alias: string) => void;
+  onOpenTerminal: (alias: string) => void;
+}) {
+  const dotTone = resolveSideDotTone(status);
+  const [_, statusText] = PILL_META[status];
+  const endpoint = formatHostEndpoint(host);
+  return (
+    <div className={`side-host-row${active ? ' active' : ''}`}>
+      <button
+        type="button"
+        className="side-host-btn"
+        aria-current={active ? 'true' : undefined}
+        title={`${host.alias} · ${endpoint}（${statusText}）`}
+        onClick={() => onOpenDetail(host.alias)}
+      >
+        <span className={`side-dot ${dotTone}`} aria-hidden="true" />
+        <span className="trunc">{host.alias}</span>
+      </button>
+      {status !== 'hostkey_changed' && (
+        <button
+          type="button"
+          className="side-term-btn"
+          aria-label={`终端连接 ${host.alias}`}
+          title={`打开终端连接 ${host.alias}`}
+          onClick={() => onOpenTerminal(host.alias)}
+        >
+          <Icon name="term" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function SidebarHostTree({
+  hosts,
+  results,
+  testingAliases,
+  listBusy,
+  activeAlias,
+  onOpenDetail,
+  onOpenTerminal,
+}: {
+  hosts: HostItem[];
+  results: Record<string, QuickCheckResult>;
+  testingAliases: Record<string, boolean>;
+  listBusy: boolean;
+  activeAlias: string | null;
+  onOpenDetail: (alias: string) => void;
+  onOpenTerminal: (alias: string) => void;
+}) {
+  if (hosts.length === 0) return null;
+  const managedHosts = hosts.filter(item => item.managed);
+  const unmanagedHosts = hosts.filter(item => !item.managed);
+
+  const resolveHostStatus = (alias: string): HostDisplayStatus =>
+    testingAliases[alias] || listBusy ? 'checking' : (results[alias]?.state ?? 'idle');
+
+  return (
+    <div className="side-tree" role="group" aria-label="已保存的电脑">
+      {managedHosts.map(host => (
+        <SidebarHostRow
+          key={host.alias}
+          host={host}
+          status={resolveHostStatus(host.alias)}
+          active={activeAlias === host.alias}
+          onOpenDetail={onOpenDetail}
+          onOpenTerminal={onOpenTerminal}
+        />
+      ))}
+      {unmanagedHosts.length > 0 && (
+        <>
+          <div className="side-tree-sec">原有配置 ({unmanagedHosts.length})</div>
+          {unmanagedHosts.map(host => (
+            <SidebarHostRow
+              key={host.alias}
+              host={host}
+              status={resolveHostStatus(host.alias)}
+              active={activeAlias === host.alias}
+              onOpenDetail={onOpenDetail}
+              onOpenTerminal={onOpenTerminal}
+            />
+          ))}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -54,22 +163,35 @@ function formatIdentitySummary(identity: LocalIdentity): {
 
 export function Sidebar({
   view,
+  hosts,
+  results,
+  testingAliases,
+  listBusy,
   hostCount,
   identity,
   theme,
   onThemeChange,
   onNavigateList,
   onNavigateSection,
+  onOpenDetail,
+  onOpenTerminal,
 }: {
   view: ViewState;
+  hosts: HostItem[];
+  results: Record<string, QuickCheckResult>;
+  testingAliases: Record<string, boolean>;
+  listBusy: boolean;
   hostCount: number;
   identity: LocalIdentity;
   theme: ThemeMode;
   onThemeChange: (next: ThemeMode) => void;
   onNavigateList: () => void;
   onNavigateSection: (section: 'in' | 'backups') => void;
+  onOpenDetail: (alias: string) => void;
+  onOpenTerminal: (alias: string) => void;
 }) {
   const activeSection = resolveActiveSection(view.kind);
+  const activeAlias = view.kind === 'detail' ? view.alias : null;
   const themeDisplay = resolveThemeDisplay(theme);
   const identitySummary = formatIdentitySummary(identity);
 
@@ -84,7 +206,7 @@ export function Sidebar({
       <nav className="nav" aria-label="主导航">
         <a
           href="/"
-          aria-current={activeSection === 'list' ? 'page' : undefined}
+          aria-current={activeSection === 'list' && activeAlias === null ? 'page' : undefined}
           onClick={event => {
             event.preventDefault();
             onNavigateList();
@@ -94,6 +216,17 @@ export function Sidebar({
           我能连的电脑
           <span className="count">{hostCount}</span>
         </a>
+        {view.kind !== 'disconnected' && (
+          <SidebarHostTree
+            hosts={hosts}
+            results={results}
+            testingAliases={testingAliases}
+            listBusy={listBusy}
+            activeAlias={activeAlias}
+            onOpenDetail={onOpenDetail}
+            onOpenTerminal={onOpenTerminal}
+          />
+        )}
         <a
           href="/"
           aria-current={activeSection === 'in' ? 'page' : undefined}

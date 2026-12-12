@@ -68,7 +68,9 @@ test('P4b：端口未通时明示「密码未发送」，保留双卡并可切�
   await mineCard.getByLabel(/对方地址/).fill(TARGET_IP);
   await mineCard.getByLabel(/对方登录账号/).fill('Administrator');
   await mineCard.getByPlaceholder('对方电脑的开机/登录密码', { exact: true }).fill(MARKER_PW);
-  await mineCard.getByRole('button', { name: /立即尝试连接|开始连接/ }).click();
+  await expect(mineCard.locator('#start-pair')).toBeDisabled();
+  await expect(mineCard.getByRole('button', { name: '强制尝试一次', exact: true })).toBeVisible();
+  await mineCard.getByRole('button', { name: '强制尝试一次', exact: true }).click();
 
   const alert = mineCard.getByRole('alert');
   await expect(alert).toContainText(`连不上 ${TARGET_IP}:22（密码未发送）`);

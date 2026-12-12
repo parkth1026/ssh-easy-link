@@ -175,7 +175,7 @@ func writeTempKnownHosts(ip string, port int, keys []HostKey) (string, error) {
 	return temp, nil
 }
 
-func WebProbeReady(parentCtx context.Context, ip string, port int) WebResponse {
+func WebProbeReady(parentCtx context.Context, ip string, port int, optionalUser ...string) WebResponse {
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
@@ -184,6 +184,11 @@ func WebProbeReady(parentCtx context.Context, ip string, port int) WebResponse {
 	}
 	if port < 1 || port > 65535 {
 		return WebInvalid("port", "端口范围 1–65535。")
+	}
+
+	probeUser := "probe"
+	if len(optionalUser) > 0 && ValidPairUser(strings.TrimSpace(optionalUser[0])) {
+		probeUser = strings.TrimSpace(optionalUser[0])
 	}
 
 	ctx, cancel := context.WithTimeout(parentCtx, 8*time.Second)
@@ -206,7 +211,7 @@ func WebProbeReady(parentCtx context.Context, ip string, port int) WebResponse {
 	}
 	defer os.Remove(tempKnown)
 
-	offered, authOK := e.probeAuthMethodsContext(ctx, ip, port, "probe", quotePath(tempKnown))
+	offered, authOK := e.probeAuthMethodsContext(ctx, ip, port, probeUser, quotePath(tempKnown))
 	if authOK && !supportsPassword(offered) {
 		return WebJSON(200, ProbeReadyPayload{Ready: false, Reason: "PASSWORD_DISABLED"})
 	}

@@ -16,6 +16,7 @@ import { HostDetailView } from './HostDetailView';
 import { HostListView } from './HostListView';
 import { InboundView } from './InboundView';
 import { ManagementDialog } from './ManagementDialog';
+import { sortHostsNaturally } from './pairHelpers';
 import { PairWorkspace } from './PairWorkspace';
 import {
   DisconnectedCard,
@@ -599,6 +600,10 @@ function WorkbenchLayout({
       <div className="app">
         <Sidebar
           view={view}
+          hosts={hosts}
+          results={results}
+          testingAliases={testingAliases}
+          listBusy={listBusy}
           hostCount={hosts.length}
           identity={identity}
           theme={theme}
@@ -611,6 +616,14 @@ function WorkbenchLayout({
           onNavigateSection={section => {
             if (view.kind === 'disconnected') return;
             onNavigateSection(section);
+          }}
+          onOpenDetail={alias => {
+            if (view.kind === 'disconnected') return;
+            onOpenDetail(alias);
+          }}
+          onOpenTerminal={alias => {
+            if (view.kind === 'disconnected') return;
+            void actions.handleOpenTerminal(alias);
           }}
         />
         <main className="main" id="main">
@@ -692,8 +705,9 @@ function useHostInventory({
   const publicKeyRef = useRef<LocalPublicKey | null>(null);
 
   const updateHosts = useCallback((next: HostItem[]) => {
-    hostsRef.current = next;
-    setHosts(next);
+    const sorted = sortHostsNaturally(next);
+    hostsRef.current = sorted;
+    setHosts(sorted);
   }, []);
 
   const loadHostsOnly = useCallback(async (): Promise<HostItem[]> => {

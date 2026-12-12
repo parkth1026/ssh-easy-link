@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from '../m1/harness.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { managedBlock } from '../m1/helpers.mjs';
 import { launchWeb, startSandboxWeb, waitFor } from './helpers.mjs';
@@ -51,6 +52,171 @@ test('无参数启动实际 127.0.0.1 服务、内嵌前端资源、再次启动
     expect(ctx.proc.child.exitCode).toBeNull();
   } finally {
     await second.stop().catch(() => {});
+  }
+});
+
+test('未设置 SSH_EASY_LINK_NO_BROWSER 时启动与复用均调用 OpenDefaultBrowser 并保留完整 #t= 令牌', async () => {
+  ctx = await startSandboxWeb('');
+  await ctx.proc.stop();
+
+  const browserFile = path.join(ctx.box.root, 'browser-opened.txt');
+  const envWithBrowser = { ...ctx.env, SSH_EASY_LINK_FAKE_BROWSER: browserFile };
+  delete envWithBrowser.SSH_EASY_LINK_NO_BROWSER;
+
+  const { spawn } = await import('node:child_process');
+  const { ensureBuiltExe } = await import('./helpers.mjs');
+  const exe = ensureBuiltExe();
+
+  const spawnTracked = () => {
+    const child = spawn(exe, [], { cwd: path.dirname(exe), env: envWithBrowser, windowsHide: true });
+    let stdout = '';
+    const urlPromise = new Promise((resolve, reject) => {
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        stdout += chunk;
+        const line = stdout.split(/\r?\n/)[0]?.trim();
+        if (line && line.startsWith('http://127.0.0.1:')) resolve(line);
+      });
+      child.on('error', reject);
+    });
+    const exitPromise = new Promise(resolve => child.on('exit', code => resolve(code)));
+    return { child, urlPromise, exitPromise };
+  };
+
+  const first = spawnTracked();
+  try {
+    const firstUrl = await waitFor(first.urlPromise, 10_000, '首实例未输出 URL');
+    expect(firstUrl.includes('#t=')).toBe(true);
+
+    const second = spawnTracked();
+    const secondUrl = await waitFor(second.urlPromise, 10_000, '复用实例未输出 URL');
+    expect(secondUrl).toBe(firstUrl);
+    await waitFor(second.exitPromise, 10_000, '复用实例未退出');
+
+    const openedLines = fs.readFileSync(browserFile, 'utf8').trim().split(/\r?\n/);
+  expect(openedLines).toEqual([firstUrl, firstUrl]);
+  } finally {
+    first.child.kill();
+    await waitFor(first.exitPromise, 5_000, '首实例清理超时').catch(() => {});
+  }
+});
+
+test('POST /api/hosts/<中文别名>/terminal 真实拉起系统 ssh 并连向目标端口（无假适配器遮蔽）', async () => {
+  if (process.platform !== 'win32') return;
+
+  let resolveClientBanner;
+  const clientBannerPromise = new Promise(resolve => {
+    resolveClientBanner = resolve;
+  });
+  const mockSshServer = net.createServer(socket => {
+    socket.write('SSH-2.0-SelMockSsh_1.0\r\n');
+    let bannerBuf = '';
+    socket.setEncoding('utf8');
+    socket.on('data', chunk => {
+      bannerBuf += chunk;
+      if (bannerBuf.includes('\n')) {
+        resolveClientBanner(bannerBuf.split(/\r?\n/)[0]);
+        socket.destroy();
+      }
+    });
+    socket.on('error', () => {});
+  });
+  await new Promise(resolve => mockSshServer.listen(0, '127.0.0.1', resolve));
+  const mockPort = mockSshServer.address().port;
+
+  try {
+    ctx = await startSandboxWeb(
+      managedBlock('办公室电脑', { ip: '127.0.0.1', port: mockPort, user: 'sel_test_user' }),
+      {
+        SSH_EASY_LINK_FAKE_TERMINAL: '',
+        SSH_EASY_LINK_TERMINAL_HIDE: '1',
+      },
+    );
+    const res = await ctx.request(`/api/hosts/${encodeURIComponent('办公室电脑')}/terminal`, {
+      body: {},
+    });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ ok: true });
+
+    const clientBanner = await waitFor(
+      clientBannerPromise,
+      8_000,
+      '真实终端未在 8 秒内发起到目标端口的 SSH 握手',
+    );
+    expect(clientBanner.startsWith('SSH-2.0-OpenSSH')).toBe(true);
+  } finally {
+    mockSshServer.close();
+    const { spawnSync } = await import('node:child_process');
+    if (ctx?.box?.root) {
+      const marker = ctx.box.root.replace(/'/g, "''");
+      spawnSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${marker}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+        ],
+        { windowsHide: true },
+      );
+    }
+  }
+});
+
+test('scripts/trial.mjs 在沙箱模式下自动增量构建、完成回环首页 HTTP 200 探活并输出就绪 JSON', async () => {
+  const { sandbox, PACKAGE } = await import('./helpers.mjs');
+  const { spawn } = await import('node:child_process');
+  const box = sandbox('');
+  let launchedPid = null;
+  let childExitPromise = null;
+  try {
+    const trialScript = path.join(PACKAGE, 'scripts', 'trial.mjs');
+    const child = spawn(process.execPath, [trialScript, '--no-browser', '--hold'], {
+      cwd: PACKAGE,
+      env: box.env,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    childExitPromise = new Promise(resolve => child.on('exit', resolve));
+    const readyJson = await waitFor(
+      new Promise((resolve, reject) => {
+        let buf = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', chunk => {
+          buf += chunk;
+          for (const line of buf.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+              resolve(JSON.parse(trimmed));
+              return;
+            }
+          }
+        });
+        child.on('error', reject);
+      }),
+      15_000,
+      'scripts/trial.mjs 未在 15 秒内输出就绪 JSON',
+    );
+    launchedPid = readyJson.pid;
+    expect(readyJson.ready).toBe(true);
+    expect(readyJson.url.includes('/#t=')).toBe(true);
+
+    const probe = await fetch(`${readyJson.origin}/`);
+    expect(probe.status).toBe(200);
+    try {
+      process.kill(launchedPid);
+    } catch {}
+    child.kill();
+    await waitFor(childExitPromise, 5_000, 'trial.mjs --hold 退出超时');
+  } finally {
+    if (launchedPid) {
+      try {
+        process.kill(launchedPid);
+      } catch {}
+    }
+    if (childExitPromise) {
+      await childExitPromise.catch(() => {});
+    }
+    box.cleanup();
   }
 });
 

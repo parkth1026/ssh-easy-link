@@ -506,8 +506,7 @@ func (e *Engine) testAlias(o *Options) error {
 		return nil
 	}
 	r.Add("公钥认证", "PASS", "已用钥匙免密登录（BatchMode，不会弹密码）。", "")
-	expected := strings.ToLower(lastSegment(deref(entry.User)))
-	userOK := expected == "" || strings.ToLower(lastSegment(identity.Stdout)) == expected
+	userOK := whoamiMatchesUser(identity.Stdout, deref(entry.User))
 	r.Add("whoami", passFail(userOK), identity.Stdout, unless(userOK, "登录账号与预期的 "+deref(entry.User)+" 不一致。"))
 	machine, err := e.ssh(with(args, "hostname"), 25*time.Second)
 	if err != nil {

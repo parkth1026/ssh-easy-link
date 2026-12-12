@@ -8,34 +8,34 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
+func probeOutboundSourceIP() string {
+	conn, err := net.DialTimeout("udp4", "192.0.2.1:9", 100*time.Millisecond)
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	udpAddr, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || udpAddr == nil {
+		return ""
+	}
+	v4 := udpAddr.IP.To4()
+	if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() {
+		return ""
+	}
+	return v4.String()
+}
+
 func localIPs() []string {
-	ips := []string{}
-	interfaces, _ := net.Interfaces()
-	for _, i := range interfaces {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			ipnet, ok := a.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			v4 := ipnet.IP.To4()
-			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() {
-				continue
-			}
-			if ip := v4.String(); !slices.Contains(ips, ip) {
-				ips = append(ips, ip)
-			}
-		}
+	classified := classifyLocalIPs()
+	ips := make([]string, 0, len(classified))
+	for _, item := range classified {
+		ips = append(ips, item.Addr)
 	}
 	return ips
 }

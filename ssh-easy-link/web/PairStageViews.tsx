@@ -71,7 +71,13 @@ export function PairTopoBar({
   );
 }
 
-export function PairBridge({ mode }: { mode: PairProbeMode }) {
+export function PairBridge({
+  mode,
+  backLabel = '抄 A / B',
+}: {
+  mode: PairProbeMode;
+  backLabel?: string;
+}) {
   const arrowTone =
     mode === 'waiting' ? ' wait' : mode === 'no_port' ? ' bad' : mode === 'ready' ? ' ok' : '';
   const arrowLabel =
@@ -93,7 +99,7 @@ export function PairBridge({ mode }: { mode: PairProbeMode }) {
         </svg>
       </div>
       <div className="bridge-back">
-        <span>抄 A / B</span>
+        <span>{backLabel}</span>
         <svg viewBox="0 0 64 16">
           <path d="M62 8 L14 8" />
           <polygon points="16,3 4,8 16,13" />

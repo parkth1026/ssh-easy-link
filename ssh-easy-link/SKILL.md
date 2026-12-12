@@ -122,8 +122,9 @@ node "$HOME/.agents/skills/rdm-cli/scripts/rdm-bridge.mjs" resolve --query "<关
 ```bash
 cd ssh-easy-link
 node scripts/build.mjs --all
-node --test "tests/m1/*.test.mjs" "tests/m2/*.test.mjs" "tests/m3/*.test.mjs" "tests/m4/*.test.mjs" "tests/m5/*.test.mjs"
-npx playwright test --config playwright.config.mjs
+npm run test:fast
+npm test
+npm run test:e2e
 ```
 
 - `node scripts/build.mjs --all` 先执行 Vite 前端打包，再交叉编译出 Windows、Linux x64、macOS arm64 三个内嵌前端静态资源的单文件二进制。

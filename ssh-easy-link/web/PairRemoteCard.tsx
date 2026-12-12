@@ -1,19 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ApiError, type ApiClient } from './api';
 import { getOsMeta, Icon, OsBadge } from './icons';
-import { formatBusyClipboardMessage } from './pairHelpers';
+import { formatBusyClipboardMessage, type RemoteOutputPreview } from './pairHelpers';
 import { ManualCopyFallback } from './PairStageViews';
 import type { BootstrapInfo, PairOS } from './types';
 
 export type PairProbeMode = 'idle' | 'waiting' | 'no_port' | 'ready';
 
 const PAIR_OS_OPTIONS: readonly PairOS[] = ['windows', 'macos', 'linux'];
-
-const SAMPLE_OUTPUT: Record<PairOS, { ip: string; user: string }> = {
-  windows: { ip: '192.168.1.220', user: 'Administrator' },
-  linux: { ip: '192.168.1.220', user: 'ubuntu' },
-  macos: { ip: '192.168.1.220', user: 'design' },
-};
 
 function RemoteHeaderPill({ probeMode }: { probeMode: PairProbeMode }) {
   if (probeMode === 'waiting') {
@@ -132,6 +126,7 @@ export function PairRemoteCard({
   effectivePort,
   probeMode,
   targetEndpoint,
+  preview,
   onSelectOs,
   onNotify,
   onError,
@@ -141,6 +136,7 @@ export function PairRemoteCard({
   effectivePort: number;
   probeMode: PairProbeMode;
   targetEndpoint: string;
+  preview: RemoteOutputPreview;
   onSelectOs: (next: PairOS) => void;
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
@@ -193,7 +189,6 @@ export function PairRemoteCard({
   }
 
   const [osTitle] = getOsMeta(targetOs);
-  const sample = SAMPLE_OUTPUT[targetOs];
   const cardTone =
     probeMode === 'ready'
       ? ' remote-ok'
@@ -262,18 +257,18 @@ export function PairRemoteCard({
         <div className="see">
           <div className="see-h">
             <Icon name="eye" />
-            {targetOs === 'macos' ? '对方 Mac 窗口会显示' : '对方窗口跑完会显示'}
+            {preview.heading}
           </div>
           <div className="see-out">
             <span className="see-chip">
               <span className="ab">A</span>
-              {sample.ip}
+              {preview.addressChip}
             </span>
             <span className="see-chip">
               <span className="ab">B</span>
-              {sample.user}
+              {preview.userChip}
             </span>
-            <span className="see-note">→ 填到「这台电脑」</span>
+            <span className="see-note">{preview.note}</span>
           </div>
         </div>
 

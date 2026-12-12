@@ -100,7 +100,10 @@ test('AC-002 P3 → P2：填完地址 0.5 秒内探测、未就绪每 1.5 秒轮
 
   await expect(remoteCard).toContainText('检测中');
   await expect(remoteCard).toContainText(`${TARGET_IP}:2222`);
-  await expect(mineCard.getByRole('button', { name: '立即尝试连接', exact: true })).toBeVisible();
+  await expect(mineCard).toContainText('等待对方就绪');
+  const startBtn = mineCard.locator('#start-pair');
+  await expect(startBtn).toBeDisabled();
+  await expect(startBtn).toContainText('等待右侧命令执行完毕');
 
   await mineCard.getByLabel(/对方登录账号/).fill('ubuntu');
 
@@ -114,6 +117,12 @@ test('AC-002 P3 → P2：填完地址 0.5 秒内探测、未就绪每 1.5 秒轮
   await expect(page.getByText(`${TARGET_IP}:2222`)).toBeVisible();
   await expect(mineCard).toContainText('对方已就绪');
   await expect(mineCard).toContainText('linux-192-0-2-20');
+  await expect(startBtn).toBeDisabled();
+  await expect(startBtn).toContainText('填完账号与密码后开始连接');
+
+  await mineCard.getByPlaceholder('对方电脑的开机/登录密码', { exact: true }).fill('TestOnlyPw_123');
+  await expect(startBtn).toBeEnabled();
+  await expect(startBtn).toContainText('开始连接');
 
   await mineCard.locator('summary', { hasText: '高级：对方身份指纹' }).click();
   await expect(mineCard).toContainText('SHA256: q3Vb 8w1m');
@@ -121,4 +130,26 @@ test('AC-002 P3 → P2：填完地址 0.5 秒内探测、未就绪每 1.5 秒轮
   await page.getByRole('button', { name: '看命令', exact: true }).click();
   await expect(remoteCard).toBeVisible();
   await expect(remoteCard).toContainText('sudo sh -c');
+});
+
+test('左右双卡单一真源同步：初始按本机网段显示示例且无假 IP 192.168.1.220，填完左卡后右卡实时切换为核对态', async ({ page, app }) => {
+  app.setProbe({ ready: false, reason: 'PORT_CLOSED' });
+  await openPairWorkspace(page, app);
+
+  const mineCard = page.getByRole('region', { name: '在这台电脑填写对方信息' });
+  const remoteCard = page.getByRole('region', { name: '对方电脑操作' });
+
+  await expect(page.locator('body')).not.toContainText('192.168.1.220');
+  await expect(remoteCard).toContainText('对方窗口跑完会显示（示例）');
+  await expect(remoteCard).toContainText('192.0.2.x');
+  await expect(mineCard.getByLabel(/对方地址/)).toHaveAttribute('placeholder', '192.0.2.220');
+
+  await mineCard.getByLabel(/对方地址/).fill(`${TARGET_IP}:2222`);
+  await mineCard.getByLabel(/对方登录账号/).fill('ubuntu');
+
+  await expect(remoteCard).toContainText('对方窗口跑完请核对');
+  await expect(remoteCard.locator('.see')).toContainText(`${TARGET_IP}:2222`);
+  await expect(remoteCard.locator('.see')).toContainText('ubuntu');
+  await expect(remoteCard.locator('.see')).toContainText('左侧 A / B 已填好');
+  await expect(page.locator('body')).not.toContainText('192.168.1.220');
 });

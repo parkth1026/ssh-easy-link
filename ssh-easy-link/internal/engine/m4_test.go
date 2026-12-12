@@ -41,6 +41,45 @@ func TestClassifyNICAddrsPrefersLANOverVirtualAndVPN(t *testing.T) {
 	}
 }
 
+func TestClassifyNICAddrsWithRouteAndWorstCaseBootstrapBudget(t *testing.T) {
+	routed := classifyNICAddrsWithRoute([]rawNICAddr{
+		{ifaceName: "vEthernet (WSL)", ip: net.ParseIP("172.24.80.1")},
+		{ifaceName: "以太网", ip: net.ParseIP("198.51.100.243")},
+		{ifaceName: "以太网", ip: net.ParseIP("192.0.2.220")},
+	}, "192.0.2.220")
+	if len(routed) != 3 {
+		t.Fatalf("len(routed) = %d, want 3: %+v", len(routed), routed)
+	}
+	if routed[0].Addr != "192.0.2.220" || !routed[0].Preferred {
+		t.Fatalf("routed[0] = %+v, want preferred 192.0.2.220", routed[0])
+	}
+	if routed[1].Addr != "198.51.100.243" || routed[1].Preferred {
+		t.Fatalf("routed[1] = %+v, want secondary LAN 198.51.100.243", routed[1])
+	}
+	if routed[2].Addr != "172.24.80.1" || routed[2].Label != "VPN / 虚拟网卡" {
+		t.Fatalf("routed[2] = %+v, want virtual WSL last", routed[2])
+	}
+
+	winWorst, errResp := BuildBootstrapWithClient("windows", 65535, "255.255.255.255")
+	if errResp != nil {
+		t.Fatalf("BuildBootstrapWithClient windows error: %+v", errResp)
+	}
+	if winWorst.Length >= 2000 || len(winWorst.Text) >= 2000 {
+		t.Fatalf("worst-case windows bootstrap exceeded 2000 budget: utf16=%d utf8=%d", winWorst.Length, len(winWorst.Text))
+	}
+	if !strings.Contains(winWorst.Text, "Find-NetRoute") || !strings.Contains(winWorst.Text, "255.255.255.255") {
+		t.Fatalf("windows bootstrap missing Find-NetRoute hint: %s", winWorst.Text)
+	}
+
+	linWorst, linErr := BuildBootstrapWithClient("linux", 65535, "255.255.255.255")
+	if linErr != nil {
+		t.Fatalf("BuildBootstrapWithClient linux error: %+v", linErr)
+	}
+	if !strings.Contains(linWorst.Text, "route get 255.255.255.255") {
+		t.Fatalf("linux bootstrap missing route get hint: %s", linWorst.Text)
+	}
+}
+
 func TestSshdConfigPortAndPasswordLoginRewrites(t *testing.T) {
 	raw := defaultSandboxSshdConfig + "Match Group administrators\r\n       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys\r\n"
 	if gotPort := parseSshdPort(raw, 22); gotPort != 22 {

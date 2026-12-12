@@ -3,11 +3,8 @@
 package engine
 
 import (
-	"fmt"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -155,29 +152,4 @@ func writeClipboardFormatsOnOSThread(text string, formats []string, makeNative f
 		return false, false, ""
 	}
 	return WriteClipboardToNative(text, formats, native, time.Sleep)
-}
-
-// cmd.exe does not understand Go EscapeArg's backslash-escaped quotes; pass a raw /d /s /k command line and
-// allocate CREATE_NEW_CONSOLE because the parent binary uses the windowsgui subsystem.
-func startDetachedTerminal(sshPath, alias string) error {
-	cmdExe := filepath.Join(system32(), "cmd.exe")
-	cmd := exec.Command(cmdExe)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NEW_CONSOLE,
-		CmdLine:       fmt.Sprintf(`"%s" /d /s /k ""%s" %s"`, cmdExe, sshPath, alias),
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	_ = cmd.Process.Release()
-	return nil
-}
-
-func startDetachedExplorer(target string) error {
-	cmd := exec.Command(filepath.Join(systemRoot(), "explorer.exe"), target)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	_ = cmd.Process.Release()
-	return nil
 }

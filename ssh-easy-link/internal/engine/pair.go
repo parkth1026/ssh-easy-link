@@ -330,7 +330,7 @@ func (e *Engine) webVerifyPublicKey(ctx context.Context, t *Target, key string) 
 	}
 	r.Add("公钥认证", "PASS", "publickey", "")
 
-	userOK := strings.EqualFold(lastSegment(who.Stdout), lastSegment(t.User))
+	userOK := whoamiMatchesUser(who.Stdout, t.User)
 	r.Add("whoami", passFail(userOK), who.Stdout, unless(userOK, "登录账号与预期的 "+t.User+" 不一致。"))
 	if !userOK {
 		return fmt.Errorf("whoami mismatch: %s", who.Stdout)

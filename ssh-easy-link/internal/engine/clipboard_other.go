@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -89,71 +88,4 @@ func writeClipboardFormatsOnOSThread(text string, formats []string, makeNative f
 		return writeSystemClipboardText(text) == nil, false, ""
 	}
 	return WriteClipboardToNative(text, formats, native, time.Sleep)
-}
-
-func escapeAppleScriptString(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	return strings.ReplaceAll(s, `"`, `\"`)
-}
-
-func startDetachedCommand(bin string, args ...string) error {
-	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	defer devNull.Close()
-	cmd := exec.Command(bin, args...)
-	cmd.Stdout = devNull
-	cmd.Stderr = devNull
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
-}
-
-func startDetachedTerminal(sshPath, alias string) error {
-	sshCmd := shSingleQuote(sshPath) + " " + shSingleQuote(alias)
-	if runtime.GOOS == "darwin" {
-		script := `tell application "Terminal"` + "\n" +
-			`activate` + "\n" +
-			`do script "` + escapeAppleScriptString(sshCmd) + `"` + "\n" +
-			`end tell`
-		return startDetachedCommand("osascript", "-e", script)
-	}
-
-	type termSpec struct {
-		prog string
-		args []string
-	}
-	specs := []termSpec{
-		{prog: "x-terminal-emulator", args: []string{"-e", sshPath, alias}},
-		{prog: "gnome-terminal", args: []string{"--", sshPath, alias}},
-		{prog: "konsole", args: []string{"-e", sshPath, alias}},
-		{prog: "xfce4-terminal", args: []string{"-x", sshPath, alias}},
-		{prog: "xterm", args: []string{"-e", sshPath, alias}},
-	}
-	for _, spec := range specs {
-		bin, err := exec.LookPath(spec.prog)
-		if err != nil {
-			continue
-		}
-		if err := startDetachedCommand(bin, spec.args...); err == nil {
-			return nil
-		}
-	}
-	return errors.New("未找到可用的图形终端程序。")
-}
-
-func startDetachedExplorer(target string) error {
-	prog := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		prog = "open"
-	}
-	bin, err := exec.LookPath(prog)
-	if err != nil {
-		return err
-	}
-	return startDetachedCommand(bin, target)
 }

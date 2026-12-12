@@ -12,10 +12,13 @@ import { ApiError, type ApiClient } from './api';
 import { getOsMeta, Icon } from './icons';
 import {
   defaultPairAlias,
+  deriveRemoteOutputPreview,
+  deriveSubnetExamples,
   groupedFingerprint,
   parseAddressInput,
   validatePairAlias,
   type ParsedAddress,
+  type RemoteOutputPreview,
 } from './pairHelpers';
 import { PairRemoteCard, type PairProbeMode } from './PairRemoteCard';
 import { PairBridge, PairDoneView, PairRunningView, PairTopoBar } from './PairStageViews';
@@ -58,12 +61,18 @@ interface DerivedPairForm {
   probeMode: PairProbeMode;
   collapsedReady: boolean;
   shouldPoll: boolean;
+  addressPlaceholder: string;
   targetEndpoint: string;
+  remotePreview: RemoteOutputPreview;
   myComputer: string;
   mineSub: string;
-  pillOk: boolean;
+  pillTone: 'idle' | 'warn' | 'ok';
+  pillSpin: boolean;
   pillText: string;
+  canStart: boolean;
+  primarySpin: boolean;
   primaryText: string;
+  showForceTry: boolean;
 }
 
 const INITIAL_DRAFT: PairFormDraft = {
@@ -97,7 +106,12 @@ function classifyFailedPairReport(
     const title = firstFail?.Detail || `对方密码不对，或账号 ${user} 不存在`;
     return { kind: 'password', title };
   }
-  const baseDetail = (firstFail?.Detail || '放钥匙失败').replace(/[。.]$/, '');
+  const rawDetail = (firstFail?.Detail || '放钥匙失败').replace(/[。.]$/, '');
+  const rawRemedy = (firstFail?.Remedy || '').replace(/[。.]$/, '');
+  const baseDetail =
+    firstFail?.Stage === 'whoami' && rawRemedy
+      ? `${rawRemedy}（实际返回：${rawDetail}）`
+      : rawDetail;
   const title =
     report.Meta?.rolledBack === true && !/已恢复原样|已回滚/.test(baseDetail)
       ? `${baseDetail}（对方设置已恢复原样）`
@@ -130,31 +144,53 @@ function derivePairForm(
   const aliasError = computedAliasError || draft.serverAliasError;
   const showAliasInput = draft.editingAlias || Boolean(aliasError);
 
-  const probeMode: PairProbeMode =
-    failure?.kind === 'bootstrap' ? 'no_port' : isReady ? 'ready' : probeStatus;
+  const hasValidIp = Boolean(parsed.ip) && !ipError;
+  const probeMode: PairProbeMode = isReady
+    ? 'ready'
+    : failure?.kind === 'bootstrap'
+      ? 'no_port'
+      : probeStatus;
   const collapsedReady = stage === 'form' && isReady && !manualShowCommand;
-  const shouldPoll =
-    stage === 'form' &&
-    Boolean(parsed.ip) &&
-    !ipError &&
-    !isReady &&
-    failure?.kind !== 'bootstrap';
+  const shouldPoll = stage === 'form' && hasValidIp && !isReady;
 
   const myComputer = identity.computer ?? '这台电脑';
   const myIp = identity.ips?.[0] ?? '';
   const mineSub = [myComputer, myIp].filter(Boolean).join(' · ');
-  const filledAll =
-    Boolean(draft.addressText.trim()) &&
+  const credentialsReady =
+    hasValidIp &&
     Boolean(draft.userText.trim()) &&
-    draft.password.length > 0;
-  const pillOk = isReady || (probeMode === 'waiting' && filledAll);
-  const pillText = isReady ? '对方已就绪' : pillOk ? '已填齐' : '在这台填';
-  const primaryText =
-    failure?.kind === 'other'
-      ? '再试一次'
-      : probeMode === 'waiting'
-        ? '立即尝试连接'
-        : '开始连接 ▶';
+    draft.password.length > 0 &&
+    Boolean(effectiveAlias) &&
+    !aliasError;
+  const canStart = isReady && credentialsReady;
+
+  const pillTone: 'idle' | 'warn' | 'ok' = isReady ? 'ok' : hasValidIp ? 'warn' : 'idle';
+  const pillSpin = !isReady && shouldPoll;
+  const pillText = isReady ? '对方已就绪' : hasValidIp ? '等待对方就绪' : '在这台填';
+
+  let primaryText = '开始连接 ▶';
+  let primarySpin = false;
+  if (!hasValidIp) {
+    primaryText = '先填对方地址与账号';
+  } else if (!isReady) {
+    primaryText = '等待右侧命令执行完毕…';
+    primarySpin = shouldPoll;
+  } else if (!credentialsReady) {
+    primaryText = '填完账号与密码后开始连接';
+  } else if (failure?.kind === 'other') {
+    primaryText = '再试一次';
+  }
+
+  const showForceTry = stage === 'form' && hasValidIp && !isReady && probeMode !== 'idle';
+  const subnetExamples = deriveSubnetExamples(identity.ips);
+  const remotePreview = deriveRemoteOutputPreview({
+    targetOs: draft.targetOs,
+    hasValidIp,
+    targetIp: parsed.ip,
+    effectivePort,
+    userText: draft.userText,
+    localIps: identity.ips,
+  });
 
   return {
     parsed,
@@ -166,12 +202,18 @@ function derivePairForm(
     probeMode,
     collapsedReady,
     shouldPoll,
-    targetEndpoint: `${parsed.ip || '192.168.1.220'}:${effectivePort}`,
+    addressPlaceholder: subnetExamples.singlePlaceholder,
+    targetEndpoint: `${parsed.ip || subnetExamples.patternChip}:${effectivePort}`,
+    remotePreview,
     myComputer,
     mineSub,
-    pillOk,
+    pillTone,
+    pillSpin,
     pillText,
+    canStart,
+    primarySpin,
     primaryText,
+    showForceTry,
   };
 }
 
@@ -188,6 +230,7 @@ async function runSingleProbe(
   apiClient: ApiClient,
   ip: string,
   port: number,
+  user: string,
   signal: AbortSignal,
 ): Promise<
   | { kind: 'aborted' }
@@ -197,7 +240,7 @@ async function runSingleProbe(
   | { kind: 'error'; error: unknown }
 > {
   try {
-    const res = await apiClient.probeReady(ip, port, signal);
+    const res = await apiClient.probeReady(ip, port, signal, user);
     if (signal.aborted) return { kind: 'aborted' };
     if (res.ready) {
       return {
@@ -226,6 +269,7 @@ function usePairProbePolling({
   shouldPoll,
   targetIp,
   targetPort,
+  targetUser,
   probeRestartNonce,
   onProbeReady,
   onProbeWaiting,
@@ -237,6 +281,7 @@ function usePairProbePolling({
   shouldPoll: boolean;
   targetIp: string;
   targetPort: number;
+  targetUser: string;
   probeRestartNonce: number;
   onProbeReady: (fingerprint: string, detectedOs?: PairOS) => void;
   onProbeWaiting: () => void;
@@ -244,6 +289,9 @@ function usePairProbePolling({
   onProbeInvalidIp: (message: string) => void;
   onError: (error: unknown) => void;
 }): void {
+  const userRef = useRef(targetUser);
+  userRef.current = targetUser;
+
   useEffect(() => {
     if (!shouldPoll) return;
 
@@ -256,7 +304,13 @@ function usePairProbePolling({
       if (cancelled) return;
       const controller = new AbortController();
       activeController = controller;
-      const outcome = await runSingleProbe(apiClient, targetIp, targetPort, controller.signal);
+      const outcome = await runSingleProbe(
+        apiClient,
+        targetIp,
+        targetPort,
+        userRef.current,
+        controller.signal,
+      );
       if (cancelled || outcome.kind === 'aborted') return;
       if (outcome.kind === 'ready') {
         onProbeReady(outcome.fingerprint, outcome.detectedOs);
@@ -402,11 +456,13 @@ function PairFailureBanner({
 function PairAddressField({
   ipInputRef,
   addressText,
+  placeholder,
   ipError,
   onAddressChange,
 }: {
   ipInputRef: RefObject<HTMLInputElement | null>;
   addressText: string;
+  placeholder: string;
   ipError: string;
   onAddressChange: (next: string) => void;
 }) {
@@ -423,7 +479,7 @@ function PairAddressField({
         type="text"
         name="ip"
         value={addressText}
-        placeholder="192.168.1.220"
+        placeholder={placeholder}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="none"
@@ -606,6 +662,7 @@ function PairMineCard({
   onExpandAlias,
   onAliasChange,
   onStartAutoWait,
+  onForceTry,
   onCopyFailedReport,
   onCancel,
   onSubmit,
@@ -627,10 +684,16 @@ function PairMineCard({
   onExpandAlias: () => void;
   onAliasChange: (next: string) => void;
   onStartAutoWait: () => void;
+  onForceTry: () => void;
   onCopyFailedReport: () => void;
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const pillClass = `pill ${derived.pillTone}${derived.pillSpin ? ' has-spin' : ''}`;
+  const submitClass = derived.canStart
+    ? 'btn pri lg full'
+    : `btn lg full${derived.primarySpin ? ' waiting-disabled' : ''}`;
+
   return (
     <section className="pcard card-mine" aria-label="在这台电脑填写对方信息">
       <div className="host-hd">
@@ -641,7 +704,10 @@ function PairMineCard({
           <b>这台电脑（我）</b>
           <span>{derived.mineSub}</span>
         </div>
-        <span className={`pill ${derived.pillOk ? 'ok' : 'idle'}`}>{derived.pillText}</span>
+        <span className={pillClass}>
+          {derived.pillSpin && <progress className="spin" aria-label="等待对方就绪" />}
+          {derived.pillText}
+        </span>
       </div>
       <form className="pcard-body" onSubmit={onSubmit} noValidate>
         <div className="whose-tag">
@@ -657,6 +723,7 @@ function PairMineCard({
         <PairAddressField
           ipInputRef={ipInputRef}
           addressText={draft.addressText}
+          placeholder={derived.addressPlaceholder}
           ipError={derived.ipError}
           onAddressChange={onAddressChange}
         />
@@ -689,10 +756,24 @@ function PairMineCard({
           <button className="btn ghost" type="button" onClick={onCancel}>
             取消
           </button>
-          <button className="btn pri lg full" id="start-pair" type="submit">
+          <button
+            className={submitClass}
+            id="start-pair"
+            type="submit"
+            disabled={!derived.canStart}
+          >
+            {derived.primarySpin && <progress className="spin" aria-label="等待对方就绪" />}
             {derived.primaryText}
           </button>
         </div>
+        {derived.showForceTry && (
+          <div className="pair-escape">
+            <span>已在对方跑完命令仍未变绿？</span>
+            <button type="button" onClick={onForceTry}>
+              强制尝试一次
+            </button>
+          </div>
+        )}
       </form>
     </section>
   );
@@ -787,13 +868,17 @@ function PairFormStage({
       />
       <div className="pair-stage">
         {mineCard}
-        <PairBridge mode={derived.probeMode} />
+        <PairBridge
+          mode={derived.probeMode}
+          backLabel={derived.remotePreview.bridgeBackLabel}
+        />
         <PairRemoteCard
           apiClient={apiClient}
           targetOs={targetOs}
           effectivePort={derived.effectivePort}
           probeMode={derived.probeMode}
           targetEndpoint={derived.targetEndpoint}
+          preview={derived.remotePreview}
           onSelectOs={onSelectOs}
           onNotify={onNotify}
           onError={onError}
@@ -1069,6 +1154,7 @@ export function PairWorkspace({
     setProbeStatus('ready');
     setManualShowCommand(false);
     setFingerprint(nextFp);
+    setFailure(prev => (prev?.kind === 'bootstrap' ? null : prev));
     if (detectedOs) {
       setDraft(prev => (prev.targetOs === detectedOs ? prev : { ...prev, targetOs: detectedOs }));
     }
@@ -1092,6 +1178,7 @@ export function PairWorkspace({
     shouldPoll: derived.shouldPoll,
     targetIp: derived.parsed.ip,
     targetPort: derived.parsed.port,
+    targetUser: draft.userText.trim(),
     probeRestartNonce,
     onProbeReady: handleProbeReady,
     onProbeWaiting: handleProbeWaiting,
@@ -1143,8 +1230,7 @@ export function PairWorkspace({
     window.scrollTo({ top: 0 });
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const runValidatedLinkAttempt = async () => {
     const check = validateBeforeSubmit(derived, draft, {
       ip: ipInputRef,
       user: userInputRef,
@@ -1202,6 +1288,19 @@ export function PairWorkspace({
       onHostAdded,
       onError,
     });
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!isReady) {
+      return;
+    }
+    await runValidatedLinkAttempt();
+  };
+
+  const handleForceTry = async () => {
+    setProbeRestartNonce(prev => prev + 1);
+    await runValidatedLinkAttempt();
   };
 
   if (stage === 'running' && activeTarget) {
@@ -1272,6 +1371,7 @@ export function PairWorkspace({
         setProbeStatus('waiting');
         setProbeRestartNonce(prev => prev + 1);
       }}
+      onForceTry={() => void handleForceTry()}
       onCopyFailedReport={() =>
         void copyFailureDiagnostic(
           apiClient,

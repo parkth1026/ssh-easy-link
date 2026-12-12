@@ -71,7 +71,12 @@ export interface ApiClient {
   writeClipboard(text: string): Promise<ActionAck>;
   writeBootstrapClipboard(os: PairOS, port: number): Promise<ActionAck>;
   getBootstrap(os: PairOS, port: number, signal?: AbortSignal): Promise<BootstrapInfo>;
-  probeReady(ip: string, port: number, signal?: AbortSignal): Promise<ProbeReadyResponse>;
+  probeReady(
+    ip: string,
+    port: number,
+    signal?: AbortSignal,
+    user?: string,
+  ): Promise<ProbeReadyResponse>;
   pairLink(payload: PairLinkPayload, signal?: AbortSignal): Promise<EngineReport>;
   pairCancel(): Promise<{ cancelled: boolean }>;
   changeHost(
@@ -264,11 +269,14 @@ export function createApiClient(
         `/api/pair/bootstrap?os=${encodeURIComponent(os)}&port=${encodeURIComponent(String(port))}`,
         { signal },
       ),
-    probeReady: (ip, port, signal) =>
-      request<ProbeReadyResponse>(
-        `/api/pair/ready?ip=${encodeURIComponent(ip)}&port=${encodeURIComponent(String(port))}`,
+    probeReady: (ip, port, signal, user) => {
+      const trimmedUser = user?.trim() ?? '';
+      const userQuery = trimmedUser ? `&user=${encodeURIComponent(trimmedUser)}` : '';
+      return request<ProbeReadyResponse>(
+        `/api/pair/ready?ip=${encodeURIComponent(ip)}&port=${encodeURIComponent(String(port))}${userQuery}`,
         { signal },
-      ),
+      );
+    },
     pairLink: (payload, signal) => post<EngineReport>('/api/pair/link', payload, signal),
     pairCancel: () => post<{ cancelled: boolean }>('/api/pair/cancel', {}),
     changeHost: (alias, action, body, signal) =>

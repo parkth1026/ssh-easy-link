@@ -2,43 +2,41 @@
 
 让不懂电脑的小白把两台电脑用 SSH 连起来。小白用本地网页界面，AI 用 `--json` CLI，两者共用同一引擎。
 
-- **公开仓库脱敏。** 远程仓库 `parkth1026/ssh-easy-link` 公开可见。提交、工单、测试与日志禁止出现真实 IP、账号、主机名或邮箱。
-- **目录与真源导航：**
-  - `ssh-easy-link/` 是跨平台主实现，总地图见 GitHub `#7`。查 CLI 子命令、报告字段与错误码，先读 `ssh-easy-link/SKILL.md`。
-  - `.aes-workflow/grilling/2026-12-09-easy-link-ui/` 存放网页与里程碑真源。改网页界面或 REST 接口时，先读 `2-prototype/` 下的 v3.3 锁定对照物，禁止修改对照物本身。核对 M1 至 M5 验收条件时，读 `3-contract/` 下对应的 `contract*.md`。
-  - `windows-ssh-link/` 是旧版 C# 实现，仅支持 Windows，对应已关闭的 `#6`。跨平台版完成全部真机验收前原样保留该目录。运行旧版回归使用 `node windows-ssh-link/run-tests.mjs`，重新编译需 .NET 10 SDK。
+- **公开仓库脱敏。** 远程仓库 `parkth1026/ssh-easy-link` 公开可见。提交、工单、测试与日志禁止出现真实 IP、账号、主机名、域后缀或邮箱。
+- **密码零落盘。** Agent 绝不替用户输密码。测本机 `sshd` 口令或 `askpass` 通道时只用不存在的用户名（如 `sel_nonexistent_probe_user`），严禁触碰真实账号。
 
-## 角色、决策与写作
+## 目录与按需导航指针
 
-- 你担任用户的 CTO。用第一性原理与行业最佳实践定方案，所有结论必须给出代码行、实测输出或官方文档作为证据，工作量不参与决策。
-- `#7` 中已锁定的决策与实测结论不再重议。要推翻已有结论，必须先拿出新证据。
-- 向用户提问前，先做双向 steelman，并至少列出 3 个可能推翻推荐方案的关键问题。
-- 默认使用中文沟通。用户要求说简单句时，采用 ASD-STE100 风格的短句。
+- **唯一主实现：** `ssh-easy-link/`（总地图见 GitHub `#7`；旧版 C# 目录 `windows-ssh-link/` 已随 `#18` 退役）。
+  - 查 CLI 子命令、报告字段与错误码，读 `ssh-easy-link/SKILL.md`。
+  - 启动服务、驱动真机/沙箱验证或排查桌面进程挂起，读 `.agents/skills/verify-ssh-easy-link/SKILL.md`。
+  - 改配对协议、引导命令、异构 OpenSSH 兼容、`askpass`、剪贴板、备份或桌面唤起（`internal/engine/`、`internal/web/`），读 `docs/agents/engine-invariants.md`。
+  - **Go 引擎非直观文件速查：** 终端 `AttachConsole` 在 `cmd/ssh-easy-link/console_windows.go`；浏览器/文件夹/独立终端唤起在 `internal/engine/desktop_windows.go` 与 `desktop_other.go`；剪贴板在 `clipboard_*.go`；客户端与服务端配置解析分别在 `sshconfig.go` 与 `sshdconfig.go`；工具寻址与 TCP 探活在 `network.go`，Windows 服务/防火墙/账号在 `winhost.go` 与 `native_windows.go`。
+- **网页对照物与里程碑契约：** `.aes-workflow/grilling/2026-12-09-easy-link-ui/`。改网页界面或 REST 接口前先读 `2-prototype/` 下的 v3.3 锁定对照物（严禁修改对照物本身）；核对 M1–M5 验收条件读 `3-contract/contract*.md`。
+- **代码审查与工单操作：** 审查 diff 语义质量读 `CODING_STANDARDS.md`。操作 `gh`、分诊标签或领域术语分别读 `docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md` 与 `docs/agents/domain.md`；查历史 `#199`–`#204` 编号读 `README.md`。
 
-## 工作流与提交
+## 角色、工作流与提交门禁
 
-- **工单管理。** 每项修复或功能先在 GitHub 建票并挂到地图 `#7` 下，标题末尾写 `- #N`，关票时引用提交 SHA。工作流标签使用 `wayfinder:map`、`wayfinder:grilling` 与 `wayfinder:task`。操作 `gh`、分诊标签或领域术语文档时，分别读 `docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md` 与 `docs/agents/domain.md`。查阅旧提交里的 `#199` 至 `#204` 编号时，读 `README.md` 对照表。
-- **提交门禁。** 提交代码改动前先跑 `/simplify`，纯文档与测试除外。`git commit` 与 `git push` 都必须等用户明确发出指令后才执行。
-- **提交说明。** 提交说明使用中文，写面向用户的解释，说明改了什么关键参数以及机制原因，不写代码改动流水账。标题末尾必须带工单号，例如 `feat(ssh-easy-link): ... - #12`。合并提交按 PR 规范撰写，不用 Git 默认模板。
+- **CTO 决策准则。** 用第一性原理与行业最佳实践定方案，所有结论必须给出代码行、实测输出或官方文档作为证据，工作量不参与决策。`#7` 已锁定的决策无新证据不重议。向用户提问前先做双向 steelman，并至少列出 3 个可能推翻推荐方案的关键问题。
+- **工单与提交规范。** 每项修复或功能先在 GitHub 建票并挂到 `#7` 下（标签 `wayfinder:task`），提交说明用中文写面向用户的关键参数与机制解释（不写代码流水账），标题末尾带 `- #N`，关票时引用提交 SHA。**`git commit` 与 `git push` 都必须等用户明确发出指令后才执行。**
+- **可执行护栏表（`ssh-easy-link/scripts/guardrails.mjs`，已嵌入 `build.mjs` 自动激活的 `.githooks/pre-commit`）：**
 
-## 技术栈与代码约定
+| 规则 ID | 强制不变量 | 执行层 |
+| --- | --- | --- |
+| `R1_NO_PROTOTYPE_LITERALS_IN_PROD` | 生产前端与 Go 代码禁止硬编码 `192.168.*` 或原型假主机名/账号 | 编译期 + 提交期 |
+| `R2_NO_EXPLORER_URL_LAUNCH` | Windows 网页与目录唤起统一调 `ShellExecuteW`，禁止 `explorer.exe` 截断 `=` / `,` | 编译期 + 提交期 |
+| `R3_BOOTSTRAP_ROUTE_AND_BRIDGE_FILTER` | 双平台引导脚本内核路由优先、过滤仅主机虚拟网桥，且测试提取真实输出实跑 | 编译期 + 提交期 |
+| `R4_HETEROGENEOUS_SSH_COMPAT` | 保留 `fallbackScanHostKeysViaSSH` 后量子 KEX 回退与 `whoamiMatchesUser` 归一化 | 编译期 + 提交期 |
+| `R5_DEPENDENCY_AND_SCRIPT_LOCK` | Go 仅限标准库 + `x/sys`、npm 精确锁版、零非 `.mjs` 脚本、锁定 v3.3 对照物与旧目录禁回流 | 编译期 + 提交期 |
+| `R6_PUBLIC_REPO_SANITIZATION` | 基于本机运行时主机名/域/内网网段动态扫描全仓与暂存区 diff，零硬编码秘密防泄漏 | 编译期 + 提交期 |
+| `R7_WINDOWS_CONSOLE_TTY_ATTACH` | Windows 独立终端直调 `CreateProcessW` 且禁置 `STARTF_USESTDHANDLES`，保障交互 TTY | 编译期 + 提交期 |
+| `R8_FAKE_SEAM_UNMOCKED_PARITY` | 每个生产 `SSH_EASY_LINK_FAKE_*` 开关必须配对至少一条显式置空（`""`）的真实系统边界测试 | 编译期 + 提交期 |
 
-- **单文件架构。** 引擎、CLI 与本地 HTTP 服务用 Go 编写，网页前端用 React、Vite 与 TypeScript 编写，选型实测证据见 `docs/research/`。前端构建产物经 `embed.FS` 打进单文件，Windows 构建传入 `-ldflags "-s -w -H=windowsgui"` 并在终端启动时先调 `AttachConsole`。被连接端只依赖系统自带的 PowerShell 或 `sh`，用户电脑不需要安装任何运行时。
-- **依赖锁死。** Go 仅允许标准库与 `golang.org/x/sys`。前端 npm 仅允许 React、Vite、TypeScript 及其官方插件和 `@playwright/test`，版本号必须精确锁死。引入任何其他依赖前必须先问用户。
-- **脚本与测试。** 开发机脚本与黑盒测试统一写零依赖 `.mjs`，只用 Node 内置模块，禁止新增 `ps1`、`cmd` 或 `python` 脚本。黑盒测试通过 `node --test` 启动编译好的二进制做验证。
-- **技能评测。** 测试技能时显式选用 `gpt-6.1-terra` 或 GLM 5.3 等低能力模型，对照组保持同一模型与同一推理档，优先采用程序评分。目标模型不可用时如实报告，禁止回退到高能力模型。
+## 技术栈与开发机正向约定
 
-## 产品与安全不变量
-
-- **先计划后执行。** 所有改动类命令与网页接口默认只输出 `State=PLAN` 计划，退出码为 `2`，且 `Executed=false` 不代表成功。显式传入 `--apply` 或 `apply:true` 才执行改动，退出码 `0` 代表无 FAIL，`1` 代表失败。用户授权后，先跑一次不带 `--apply` 的命令核对计划，再连续执行。网页与 CLI 共用 `SchemaVersion=2` Report。
-- **改前备份与最小权限。** 修改本机文件前一律写入包含原始字节、所有者与 DACL 以及 SHA256 的 v2 备份。`restore` 只接受 v2 备份，且必须明示只恢复文件而非系统完整回滚。主程序不常驻管理员、不跨账号提权、不重建主机密钥、不改默认 Shell、不删除外部已有策略。
-- **配对与复测闭环。** 主机信任默认采用 TOFU 并显示指纹，传入 `--fingerprint` 时做严格比对。防火墙默认规则名为 `WindowsSshLink-Any-<端口>`，可用 `--peer-ip` 收窄来源。目标机原本禁用密码登录时仅临时开启，完成 `ssh -G`、TCP、严格主机校验、公钥非交互认证、`whoami`、`hostname` 共 6 项禁用 ProxyJump 的最终验证或中途失败后，都必须自动关回密码登录并重启 `sshd`。
-- **远端与引导命令限制。** 远端脚本通过 `-EncodedCommand` 执行以同时兼容 cmd 与 PowerShell，并遵守 cmd 的 8191 字符上限。Windows 单行引导命令必须少于 2000 字符，防止 Win10 PSReadLine 崩溃。
-- **密码零落盘。** Agent 绝不替用户输密码。由于 askpass 只接收多行提示的首行，网页 askpass 路径必须先用 `ssh-keyscan` 预写 `known_hosts` 并设 `StrictHostKeyChecking=yes`，Windows OpenSSH 还必须设 `SSH_ASKPASS_REQUIRE=force`。密码仅经回环令牌在内存中传递，不落盘、不进日志。
-- **后端写剪贴板。** 浏览器直接复制不带防死锁标志，所有复制按钮必须调用后端写剪贴板。引导命令写入 `CanIncludeInClipboardHistory=0` 与 `CanUploadToCloudClipboard=0`。最终连接命令写入 `ExcludeClipboardContentFromMonitorProcessing` 以清除 RDM 延迟渲染句柄。剪贴板被占用时查出占用进程名提示用户，并退回页面手动复制。
-
-## 开发机环境
-
-- **OpenSSH 路径。** 本机为 Win11，系统 `C:\Windows\System32\OpenSSH\ssh.exe` 版本为 9.5p2，但 PATH 中 Git 自带的 `ssh.exe` 10.2p1 排在前面，代码与测试必须调用系统绝对路径。
-- **本机 sshd 测试安全。** 本机 `sshd` 开着密码认证，测试 askpass 通道时必须使用不存在的用户名，禁止触碰真实账号。
-- **工具链与运行边界。** Go 位于 `C:\Program Files\Go\bin`，Node 22 位于 PATH。无头浏览器只用 Playwright 的 `chromium_headless_shell`，完整版 `chrome.exe` 在无头模式下会静默退出。本机没有 WSL 发行版、Docker 与 Mac，Linux 与 macOS 产物只做交叉编译与假执行器单测，不在本机实跑。
+- **单文件与锁死依赖。** Go（标准库 + `golang.org/x/sys`）+ React/Vite/TypeScript（`embed.FS` 内嵌，Windows `-ldflags "-s -w -H=windowsgui"`），被连接端仅依赖系统自带 PowerShell 或 `sh`。引入任何新依赖前必须先问用户。技能评测显式选用 `gpt-6.1-terra` 或 GLM 5.3 等低能力模型同档对照，不可用时如实报告，禁止回退高能力模型。
+- **本机工具链与命令（Win11）。** 系统 OpenSSH 为 `C:\Windows\System32\OpenSSH\ssh.exe`（9.5p2，必须用系统绝对路径避开 PATH 前置的 Git `ssh.exe` 10.2p1）；Go 位于 `C:\Program Files\Go\bin`，Node 22 在 PATH；无头浏览器只用 Playwright `chromium_headless_shell`。本机无 WSL/Docker/Mac，Linux 与 macOS 产物做交叉编译与假执行器单测。
+  - 日常快测：`npm --prefix ssh-easy-link run test:fast`（串联 `test-go.mjs` + 跳过 60 秒等待的 M1–M5 黑盒套件）；提交代码前附加 `node ssh-easy-link/scripts/guardrails.mjs --pre-commit`。
+  - 全量验收：`npm --prefix ssh-easy-link test && npm --prefix ssh-easy-link run test:e2e`。
+  - 真机试用热刷新：`node ssh-easy-link/scripts/trial.mjs`（后台守护任务加 `--hold`，自动增量构建并清理旧驻留进程）。
+  - `pwsh` 执行内联 Node 统一用 `@' ... '@ | node` 管道；全仓检索统一用 `git grep`。

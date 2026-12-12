@@ -125,3 +125,43 @@ test('O11: 空列表提供唯一的连新电脑入口', async ({ page, app }, in
   await expect(page.getByRole('heading', { name: /连一台新电脑/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: '还没有连好的电脑' })).toHaveCount(0);
 });
+
+test('样例 A 侧栏嵌套主机树与别名自然排序：乱序登记按 worker001→worker2→worker005→worker10 排列，侧栏直达详情与终端', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const unsortedHosts = [
+    { alias: 'worker005', ip: '192.0.2.15', port: 22, user: 'ops', os: 'windows', managed: true, lastTest: null },
+    { alias: 'legacy-b', ip: '192.0.2.42', port: 22, user: 'dev', os: null, managed: false, lastTest: null },
+    { alias: 'worker10', ip: '192.0.2.20', port: 22, user: 'ops', os: 'linux', managed: true, lastTest: null },
+    { alias: 'worker2', ip: '192.0.2.12', port: 22, user: 'ops', os: 'windows', managed: true, lastTest: null },
+    { alias: 'legacy-a', ip: '192.0.2.41', port: 22, user: 'dev', os: null, managed: false, lastTest: null },
+    { alias: 'worker001', ip: '192.0.2.11', port: 22, user: 'ops', os: 'windows', managed: true, lastTest: null },
+  ];
+  app.setHosts(unsortedHosts);
+  app.setQuick(unsortedHosts.map(h => ({
+    alias: h.alias,
+    mode: h.managed ? 'pubkey' : 'tcp',
+    state: h.managed ? 'ok' : 'port_open',
+  })));
+
+  await app.open(page);
+  await expect(page.getByRole('button', { name: '全部测试' })).toBeEnabled();
+
+  const cardOrder = (await page.locator('.hcard').getByRole('link').allTextContents()).map(s => s.trim());
+  expect(cardOrder).toEqual(['worker001', 'worker2', 'worker005', 'worker10', 'legacy-a', 'legacy-b']);
+
+  const sideTree = page.getByRole('group', { name: '已保存的电脑' });
+  await expect(sideTree).toBeVisible();
+  const sideOrder = (await sideTree.locator('.side-host-btn').allTextContents()).map(s => s.trim());
+  expect(sideOrder).toEqual(['worker001', 'worker2', 'worker005', 'worker10', 'legacy-a', 'legacy-b']);
+
+  await sideTree.getByRole('button', { name: '终端连接 worker001', exact: true }).click();
+  await expect.poll(() => app.terminalCalls).toContain('ssh worker001');
+
+  await sideTree.locator('.side-host-btn', { hasText: 'worker005' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'worker005', exact: true })).toBeVisible();
+  await expect(sideTree.locator('.side-host-btn', { hasText: 'worker005' })).toHaveAttribute('aria-current', 'true');
+
+  await sideTree.locator('.side-host-btn', { hasText: 'worker001' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'worker001', exact: true })).toBeVisible();
+  await expect(sideTree.locator('.side-host-btn', { hasText: 'worker001' })).toHaveAttribute('aria-current', 'true');
+});
