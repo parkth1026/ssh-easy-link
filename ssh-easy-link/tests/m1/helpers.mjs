@@ -67,10 +67,14 @@ export function runAsync(args, { env = process.env, exe = EXE, timeout = 90000 }
   return new Promise(resolve => {
     const child = spawn(file, argv, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '', stderr = '';
-    child.stdout.on('data', d => (stdout += d));
+    let lastStdoutAt;
+    child.stdout.on('data', d => {
+      lastStdoutAt = performance.now();
+      stdout += d;
+    });
     child.stderr.on('data', d => (stderr += d));
     const timer = setTimeout(() => child.kill(), timeout);
-    child.on('close', code => { clearTimeout(timer); resolve({ code, stdout, stderr, json: parse(stdout) }); });
+    child.on('close', code => { clearTimeout(timer); resolve({ code, stdout, stderr, lastStdoutAt, json: parse(stdout) }); });
   });
 }
 

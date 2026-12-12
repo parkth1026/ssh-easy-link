@@ -103,19 +103,32 @@ describe('connect list --check', () => {
   });
 
   test('快检 3 秒截止，返回时假 ssh 与其子进程均已退出', async () => {
-    setup(key => managedBlock('hung', { ip: '127.0.0.1', port: openPort, user: 'xiaoming', key }), { mode: 'hanging-tree' });
-    const started = performance.now();
-    const r = await runAsync(['connect', 'list', '--check', '--json'], { env: box.env, timeout: 60000 });
+    let acceptedAt;
+    const probe = net.createServer(socket => {
+      acceptedAt ??= performance.now();
+      socket.destroy();
+    });
+    await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+    let r;
+    try {
+      setup(key => managedBlock('hung', { ip: '127.0.0.1', port: probe.address().port, user: 'xiaoming', key }), { mode: 'hanging-tree' });
+      r = await runAsync(['connect', 'list', '--check', '--json'], { env: box.env, timeout: 6000 });
+    } finally {
+      probe.close();
+    }
     expect(r.code).toBe(0);
-    expect(r.json.results[0].state).toBe('unreachable');
-    // Allow bounded CLI start/output overhead, but not another second in taskkill.
-    expect(performance.now() - started).toBeLessThan(3500);
+    expectNoPrompt(r);
+    expect(r.json.results).toMatchObject([{ alias: 'hung', mode: 'pubkey', state: 'unreachable' }]);
     for (const suffix of ['', '.grandchild']) {
       const pid = Number(fs.readFileSync(box.log + suffix + '.pid', 'utf8'));
       expect(() => process.kill(pid, 0)).toThrow('ESRCH');
       expect(fs.existsSync(box.log + suffix + '.completed')).toBe(false);
     }
     expect(expectSafeCalls().length).toBe(1);
+    expect(acceptedAt).toBeGreaterThan(0);
+    const elapsed = r.lastStdoutAt - acceptedAt;
+    expect(elapsed).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(3500);
   });
 });
 

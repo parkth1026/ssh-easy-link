@@ -407,7 +407,9 @@ func (e *Engine) quickCheck(h *HostEntry) CheckResult {
 	}
 	done := func(state string) CheckResult { return CheckResult{h.Alias, mode, state, why[state]} }
 	deadline := time.Now().Add(quickCheckTimeout)
-	reach := tcp(h.IP, h.Port, quickCheckTimeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	reach := tcpContext(ctx, h.IP, h.Port, quickCheckTimeout)
 	remaining := time.Until(deadline)
 	if !reach.ok || remaining <= 0 {
 		return done("unreachable")
@@ -415,7 +417,7 @@ func (e *Engine) quickCheck(h *HostEntry) CheckResult {
 	if !h.Managed {
 		return done("port_open")
 	}
-	result, err := e.ssh(with(e.strictArgs(h.Alias, "", int(quickCheckTimeout/time.Second)), "exit"), remaining)
+	result, err := e.sshContext(ctx, with(e.strictArgs(h.Alias, "", int(quickCheckTimeout/time.Second)), "exit"), remaining)
 	if err != nil {
 		result = Result{ExitCode: -1, Stderr: err.Error()}
 	}
