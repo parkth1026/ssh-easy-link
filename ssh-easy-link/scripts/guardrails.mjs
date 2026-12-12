@@ -432,14 +432,17 @@ function collectActiveRepoSnapshot() {
   }
 
   const sanitizationTargets = {};
-  for (const sub of ['ssh-easy-link', 'docs', '.githooks', '.agents']) {
+  for (const sub of ['ssh-easy-link', 'docs', '.githooks', '.agents', 'scripts']) {
     for (const f of listFilesRecursive(path.join(REPO_ROOT, sub))) {
       const buf = fs.readFileSync(f);
       if (buf.includes(0)) continue;
       sanitizationTargets[path.relative(REPO_ROOT, f).replace(/\\/g, '/')] = buf.toString('utf8');
     }
   }
-  for (const topFile of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'CODING_STANDARDS.md']) {
+  for (const topFile of [
+    'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'CODING_STANDARDS.md',
+    'run', 'run.cmd', 'run.toml', 'run.schema.json',
+  ]) {
     const full = path.join(REPO_ROOT, topFile);
     if (fs.existsSync(full)) {
       sanitizationTargets[topFile] = fs.readFileSync(full, 'utf8');

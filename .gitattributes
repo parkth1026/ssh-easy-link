@@ -1,3 +1,5 @@
 # 需求工作流的正式交付按字节登记指纹（契约、黄金数据逐字节比对），检出时不做换行转换
 .aes-workflow/** -text
 .githooks/* text eol=lf
+/run text eol=lf
+/run.cmd text eol=crlf

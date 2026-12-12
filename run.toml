@@ -1,0 +1,92 @@
+# run standard v4 — desc=有效行为契约（必填：做什么/数据落哪/默认档与量级/旗标/边界，`run show <id>` 可读）；
+# id 遵循动词域命名规范；扩展动词域必须在此登记。
+# 动词域：setup dev prod build check lint test gate dist bench
+# 平台入口仅 run 与 run.cmd。spikes/ 中存量的 clipboard/{fmts,vals}.ps1 仅供历史实验，不接入动作。
+# 下文 dist/、internal/ 均相对 ssh-easy-link/。所列脚本参数仅供直呼，run 不透传附加参数。
+# 首次检出先 setup 再 build，Go 测试和 go vet 需要内嵌网页。非 CI 构建会启用 .githooks。
+[project]
+id = "parkth1026/ssh-easy-link"
+
+[[actions]]
+id = "setup"
+name = "按锁文件安装依赖并检查 Go"
+desc = "在 ssh-easy-link/ 执行 npm ci，重建 node_modules，保留安装退出码。成功后按构建脚本的查找顺序探测 Go，在模块目录报告版本。缺失或异常只警告并提示安装。构建、试用、门禁和测试需要 Go。首次检出请接着执行 build。本动作不安装 Go 或浏览器。"
+kind = "task"
+run = ["node", "scripts/run/setup.mjs"]
+
+[[actions]]
+id = "prod.web"
+name = "trial · 清理旧实例，打开本地网页"
+desc = "启动前按需构建，默认使用真实 ~/.ssh 和应用数据目录（Windows 为 %LOCALAPPDATA%/WindowsSshLink，macOS 为 ~/Library/Application Support/ssh-easy-link，Linux 为 XDG 数据目录下的 ssh-easy-link）。Windows 会强制结束所有同名程序，其他系统按目标路径清理。打开浏览器，检查首页后启动脚本退出，服务独立运行。输出含访问令牌，勿分享。SSH_EASY_LINK_HOME 和 SSH_EASY_LINK_DATA 分别覆盖两处路径，任一非空即跳过清理。直呼 trial.mjs 可加 --hold 等待服务退出、--no-browser 禁止打开浏览器。"
+kind = "open"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "trial"]
+
+[[actions]]
+id = "prod.web.hold"
+name = "trial --hold · 清理旧实例，等待网页服务退出"
+desc = "按需构建后打开浏览器并检查首页。默认使用真实 ~/.ssh 和系统应用数据目录。Windows 会强制结束所有同名程序，其他系统按目标路径清理。SSH_EASY_LINK_HOME 和 SSH_EASY_LINK_DATA 分别覆盖两处路径，任一非空即跳过清理。输出含访问令牌，勿分享。固定 --hold 等待服务退出，脚本收到 SIGINT 或 SIGTERM 会请求停止子进程。直呼 trial.mjs 还可加 --no-browser。"
+kind = "open"
+run = ["node", "ssh-easy-link/scripts/trial.mjs", "--hold"]
+
+[[actions]]
+id = "build"
+name = "build · 构建 Windows x64 单文件程序"
+desc = "通过静态护栏后用 Vite 生成 ssh-easy-link/internal/web/dist/，由 Go 内嵌到 ssh-easy-link/dist/ssh-easy-link.exe。非 CI 环境启用 .githooks。直呼 build.mjs 支持 --all 追加两平台、--if-needed 跳过未过期的产物、--e2etest 追加本机测试程序。等待其他构建后也会检查产物时间。"
+kind = "task"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "build"]
+
+[[actions]]
+id = "build.all"
+name = "构建 Windows x64、Linux x64、macOS arm64"
+desc = "执行 build.mjs --all，通过静态护栏后把内嵌网页的三个程序写入 ssh-easy-link/dist/，移除旧名 ssh-easy-link-linux-amd64。非 CI 环境启用 .githooks。直呼可加 --if-needed 按需构建、--e2etest 追加本机测试程序。不签名、不发布。"
+kind = "task"
+run = ["node", "ssh-easy-link/scripts/build.mjs", "--all"]
+
+[[actions]]
+id = "check.types"
+name = "typecheck · 检查 TypeScript 类型"
+desc = "在 ssh-easy-link/ 执行 tsc --noEmit。只检查类型，不生成网页或 Go 程序，不运行门禁。"
+kind = "task"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "typecheck"]
+
+[[actions]]
+id = "gate"
+name = "guardrails · 工程护栏与编译检查"
+desc = "执行 guardrails.mjs --check，检查 R1–R8、已安装的 tsc --noEmit 和 go vet ./...。需要先生成内嵌网页。失败返回非零。直呼无参数仅做静态检查，--pre-commit 额外扫描暂存区。此门禁不运行测试。"
+kind = "gate"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "guardrails"]
+
+[[actions]]
+id = "gate.precommit"
+name = "提交前检查工程护栏和暂存区"
+desc = "执行 guardrails.mjs --pre-commit，检查 R1–R8 和暂存区新增行的敏感信息，运行已安装的 tsc --noEmit 和 go vet ./...。需要先生成内嵌网页。失败返回非零，不提交代码。直呼 --check 省略暂存区，无参数仅做静态检查。"
+kind = "gate"
+run = ["node", "ssh-easy-link/scripts/guardrails.mjs", "--pre-commit"]
+
+[[actions]]
+id = "test.go"
+name = "test:go · 测试全部 Go 包"
+desc = "在 ssh-easy-link/ 运行 go test ./...，含系统边界测试。需要已有内嵌网页，不构建应用。直呼 test-go.mjs 的额外参数替换 ./...。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "test:go"]
+
+[[actions]]
+id = "test.fast"
+name = "test:fast · 快测 Go 和 M1–M5"
+desc = "执行 test-suite.mjs --fast。先跑 Go 测试，再按需构建到 ssh-easy-link/dist/。单独运行计时敏感文件，其余文件最多 4 路并行，跳过 60 秒空闲退出用例。首次检出先 build。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。不含浏览器测试。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "test:fast"]
+
+[[actions]]
+id = "test"
+name = "test · 完整 Go 和 M1–M5 黑盒测试"
+desc = "先跑 Go 测试，再构建到 ssh-easy-link/dist/。单独运行计时敏感文件，其余文件最多 4 路并行，含 60 秒空闲退出用例。首次检出先 build。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。直呼 test-suite.mjs 可加 --fast。浏览器测试另跑 test.e2e。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "test"]
+
+[[actions]]
+id = "test.e2e"
+name = "test:e2e · 运行 Playwright 无头浏览器测试"
+desc = "执行 playwright test --config playwright.config.mjs。使用本机测试程序和 Chromium 无头浏览器，1 个工作进程，每个用例超时 100 秒，不重试。失败截图和跟踪文件写入仓库根 artifacts/m2-playwright/。需预装 chromium_headless_shell。TEST_TMP_ROOT 可写时注入 TMP/TEMP，否则沿用系统环境。"
+kind = "test"
+run = ["npm", "--prefix", "ssh-easy-link", "run", "test:e2e"]

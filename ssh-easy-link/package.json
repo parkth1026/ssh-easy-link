@@ -3,6 +3,9 @@
   "version": "3.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=23.5.0"
+  },
   "description": "让不懂电脑的人把两台电脑用 SSH 连起来：引擎 + --json CLI（Go 单文件程序）",
   "scripts": {
     "guardrails": "node scripts/guardrails.mjs --check",

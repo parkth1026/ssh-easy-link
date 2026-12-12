@@ -40,3 +40,5 @@
   - 配对快测用 `npm --prefix ssh-easy-link run verify`，无需本机 `sshd`。Windows 发布回归用 `npm --prefix ssh-easy-link run verify:release`，需本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。两者均不验证虚拟机。
   - 真机试用热刷新：`node ssh-easy-link/scripts/trial.mjs`（后台守护任务加 `--hold`，自动增量构建并清理旧驻留进程）。
   - `pwsh` 执行内联 Node 统一用 `@' ... '@ | node` 管道；全仓检索统一用 `git grep`。
+本仓库标准操作：`./run` 发现，`./run <id> -n` 预览，`./run <id>` 执行，`--json` 机器可读。
+（Windows：cmd 与 PowerShell 均可用 `.\run.cmd`，cmd 允许搜索当前目录时也可用 `run`；POSIX 用 `./run`。）
