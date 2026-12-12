@@ -18,6 +18,7 @@ for (const [title, tempPassword] of [
       const expected = ['password', 'install', 'publickey', 'whoami', 'publickey', 'hostname'];
       if (tempPassword) expected.push('publickey', 'restore', 'publickey', 'whoami');
       assert.deepEqual(peer.events, expected);
+      peer.setFault('hostname-wait-for-eof');
       await verifyReconnect();
     });
   });

@@ -6,7 +6,7 @@ import ssh2 from 'ssh2';
 const user = 'sel_nonexistent_probe_user';
 const hostname = 'sel-lab-linux';
 const faults = new Set(['none', 'reject-key', 'drop-after-install', 'hold-install', 'revoke-fails',
-  'restore-fails', 'restore-unconfirmed', 'restore-wrong-user']);
+  'restore-fails', 'restore-unconfirmed', 'restore-wrong-user', 'hostname-wait-for-eof']);
 
 function parseCommand(command) {
   if (command === 'whoami' || command === 'hostname') return { action: command };
@@ -77,7 +77,10 @@ export async function startPeer({ fault: initialFault = 'none', tempPassword = f
       case 'whoami':
         if (!passwordEnabled && fault === 'restore-wrong-user') return finish('sel_other_probe_user\n');
         return finish(user + '\n');
-      case 'hostname': return finish(hostname + '\n');
+      case 'hostname':
+        if (fault !== 'hostname-wait-for-eof') return finish(hostname + '\n');
+        channel.once('end', () => finish(hostname + '\n'));
+        return channel.resume();
       case 'install': {
         if (fault === 'hold-install') return;
         const added = !authorizedKeys.has(key);

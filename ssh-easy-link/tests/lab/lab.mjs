@@ -60,7 +60,7 @@ async function verifyReconnect(web, peer, body, clientEnv) {
   const hostID = '[' + body.ip + ']:' + peer.port;
   const known = fs.readFileSync(box.knownHosts, 'utf8').trim().split(/\r?\n/);
   check(known.length === 1 && known[0].startsWith(hostID + ' '), 'Wrong persisted host binding');
-  const args = [...config, ...[
+  const args = [...config, '-n', ...[
     'HostName=' + loopback, 'HostKeyAlias=' + hostID,
     'UserKnownHostsFile="' + box.knownHosts.replaceAll('\\', '/') + '"',
     'GlobalKnownHostsFile=none', 'StrictHostKeyChecking=yes', 'UpdateHostKeys=no',
