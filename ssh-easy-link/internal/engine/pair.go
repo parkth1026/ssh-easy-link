@@ -441,13 +441,13 @@ func (e *Engine) webCloseTempPassword(ctx context.Context, t *Target, targetOS, 
 			continue
 		}
 		who, err := e.sshContext(ctx, with(args, "whoami"), 15*time.Second)
-		if err == nil && who.ExitCode == 0 {
+		if err == nil && who.ExitCode == 0 && whoamiMatchesUser(who.Stdout, t.User) {
 			r.Add(stage, "PASS", "sshd 已重启", "")
 			return true, true
 		}
 	}
-	r.Add(stage, "PASS", "已提交恢复密码登录并重启 sshd", "")
-	return true, true
+	r.Add(stage, "WARN", "恢复后未通过验证。请在对方电脑上确认临时密码登录已关闭，并核对登录账号。", "")
+	return false, false
 }
 
 type PairLinkParams struct {

@@ -188,6 +188,8 @@ input.sw:disabled { opacity: .45; cursor: not-allowed; }
 .checks li .ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .checks li .ic svg.i { width: 13px; height: 13px; stroke-width: 2.6; }
 .checks li.pass .ic { background: var(--ok-soft); color: var(--ok); }
+.checks li.warn .ic { background: var(--warn-soft); color: var(--warn); }
+.checks li.warn .check-label { color: var(--warn); }
 .checks li.fail .ic { background: var(--danger-soft); color: var(--danger); }
 .checks li.wait .ic { background: var(--surface-2); color: var(--text-3); }
 .checks li .d { margin-left: auto; color: var(--text-3); font-size: 12px; font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; text-align: right; }

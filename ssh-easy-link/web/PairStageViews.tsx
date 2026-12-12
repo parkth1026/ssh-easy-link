@@ -241,11 +241,22 @@ function resolveDoneAccountDetail(report: EngineReport, user: string): string {
   return [user, hostname].filter(Boolean).join(' · ');
 }
 
-function resolveDoneRestoreDetail(report: EngineReport): string {
-  const restoreDetail = report.Rows?.find(row => row.Stage === '恢复密码登录')?.Detail ?? '';
-  if (restoreDetail.includes('sshd 已重启')) return restoreDetail;
-  if (report.Meta?.sshdRestarted === false && restoreDetail) return restoreDetail;
-  return 'sshd 已重启';
+function resolveDoneRestore(report: EngineReport) {
+  const restore = report.Rows?.find(row => row.Stage === '恢复密码登录');
+  if (restore?.State === 'PASS' && report.Meta?.passwordLoginRestored === true) {
+    if (report.Meta.sshdRestarted === true) {
+      return { status: 'pass', icon: 'check', label: '临时密码登录已关回', detail: 'sshd 已重启' } as const;
+    }
+    if (report.Meta.sshdRestarted === false) {
+      return { status: 'wait', icon: 'info', label: '已保留原有登录设置', detail: '' } as const;
+    }
+  }
+  return {
+    status: 'warn',
+    icon: 'alert',
+    label: '未确认临时密码登录已关闭',
+    detail: '请检查对方电脑的密码登录设置',
+  } as const;
 }
 
 export function PairDoneView({
@@ -280,7 +291,7 @@ export function PairDoneView({
 
   const sshCommand = `ssh ${alias}`;
   const accountDetail = resolveDoneAccountDetail(report, user);
-  const restoreDetail = resolveDoneRestoreDetail(report);
+  const restore = resolveDoneRestore(report);
 
   async function handleCopyCommand() {
     try {
@@ -342,12 +353,12 @@ export function PairDoneView({
             <span className="check-label">对方账号核对通过</span>
             <span className="d">{accountDetail}</span>
           </li>
-          <li className="pass">
+          <li className={restore.status}>
             <span className="ic">
-              <Icon name="check" />
+              <Icon name={restore.icon} />
             </span>
-            <span className="check-label">临时密码登录已关回</span>
-            <span className="d">{restoreDetail}</span>
+            <span className="check-label">{restore.label}</span>
+            {restore.detail && <span className="d">{restore.detail}</span>}
           </li>
         </ul>
         <div className="code">
