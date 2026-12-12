@@ -67,3 +67,22 @@ test('AC-005 B2 恢复确认：先弹计划并明示「不是系统还原」，�
   expect(app.restoreCalls).toEqual([{ id: '20261208-102200', files: ['sshd_config'] }]);
   expect(app.applyCallsFor('POST', '/api/backups/20261208-102200/restore')).toHaveLength(1);
 });
+
+test('恢复终端偏好后侧栏立即回读，取消恢复则保留当前值', async ({page, app}) => {
+  app.setBackups([{...DEFAULT_BACKUPS[0], what: '修改本机默认终端', files: ['~/terminal-shell.txt']}]);
+  await page.route('**/api/me/shell', route => route.fulfill({
+    json: {supported: true, shell: app.restoreCalls.length ? 'auto' : 'pwsh'},
+  }));
+  await app.openBackups(page);
+  const settings = page.getByRole('button', {name: /^本机终端/});
+  const restore = page.locator('.card .row').getByRole('button', {name: '恢复', exact: true});
+  const dialog = page.getByRole('dialog');
+  await expect(settings).toHaveAccessibleName('本机终端，PowerShell 7');
+  await restore.click();
+  await dialog.getByRole('button', {name: '取消'}).click();
+  await expect(settings).toHaveAccessibleName('本机终端，PowerShell 7');
+  await restore.click();
+  await dialog.getByRole('button', {name: '恢复', exact: true}).click();
+  await expect(settings).toHaveAccessibleName('本机终端，自动选择');
+  expect(app.restoreCalls).toHaveLength(1);
+});

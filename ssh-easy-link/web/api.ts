@@ -15,6 +15,7 @@ import type {
   PairOS,
   ProbeReadyResponse,
   QuickCheckResult,
+  TerminalShell,
 } from './types';
 
 export class ApiError extends Error {
@@ -44,6 +45,31 @@ export function extractHashToken(): string | null {
   return supplied;
 }
 
+const tokenKey = 'ssh-easy-link.session-token';
+
+function saveSessionToken(token: string | null): void {
+  try {
+    // Never restore a previous credential if storing its replacement fails.
+    sessionStorage.removeItem(tokenKey);
+    if (token) sessionStorage.setItem(tokenKey, token);
+  } catch {
+    // Storage may be blocked. The launch token still works in memory.
+  }
+}
+
+export function initialSessionToken(): string | null {
+  const supplied = extractHashToken();
+  if (supplied !== null) return supplied;
+  // A new tab opened by another page may inherit a copy of its sessionStorage.
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  if (navigation?.type !== 'reload' && navigation?.type !== 'back_forward') return null;
+  try {
+    return sessionStorage.getItem(tokenKey);
+  } catch {
+    return null;
+  }
+}
+
 function hostActionPath(
   alias: string,
   action: ManagementAction | 'test' | 'fingerprint' | 'terminal',
@@ -54,13 +80,14 @@ function hostActionPath(
 export interface ApiClient {
   setToken(next: string | null): void;
   isTokenBad(): boolean;
-  resetTokenBad(): void;
   session(action: 'open' | 'heartbeat' | 'close'): Promise<unknown>;
   sendCloseKeepalive(): void;
   startWatch(): void;
   stopWatch(): void;
   isWatching(): boolean;
   getIdentity(): Promise<LocalIdentity>;
+  getShell(): Promise<{ shell: TerminalShell; supported: boolean }>;
+  saveShell(shell: TerminalShell): Promise<{ shell: TerminalShell }>;
   getHosts(): Promise<{ hosts: HostItem[] }>;
   getPublicKey(): Promise<LocalPublicKey>;
   quickCheck(): Promise<{ results: QuickCheckResult[] }>;
@@ -109,12 +136,34 @@ export interface ApiClient {
 
 export function createApiClient(
   initialToken: string | null,
-  onDisconnect: () => void,
+  onDisconnect: (reason: 'auth' | 'network') => void,
 ): ApiClient {
-  const sessionId = crypto.randomUUID();
-  let token = initialToken;
-  let tokenBad = false;
+  let sessionId = crypto.randomUUID();
+  let token: string | null = null;
+  let generation = 0;
   let watchController: AbortController | null = null;
+
+  function invalidateRequests(): void {
+    stopWatch();
+    generation++;
+  }
+
+  function setToken(next: string | null): void {
+    invalidateRequests();
+    token = next && /^[A-Za-z0-9_-]+$/.test(next) ? next : null;
+    saveSessionToken(token);
+  }
+  setToken(initialToken);
+
+  function disconnect(reason: 'auth' | 'network'): void {
+    if (reason === 'auth') setToken(null);
+    else invalidateRequests();
+    onDisconnect(reason);
+  }
+
+  function checkCurrent(version: number): void {
+    if (version !== generation) throw new ApiError('会话已切换。', { disconnected: true });
+  }
 
   async function request<T>(
     path: string,
@@ -124,9 +173,11 @@ export function createApiClient(
       signal,
     }: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
+    if (!token) throw new ApiError('页面授权已失效。', { disconnected: true });
+    const version = generation;
     let response: Response;
     try {
-      const headers: Record<string, string> = { 'X-Token': token ?? '' };
+      const headers: Record<string, string> = { 'X-Token': token };
       if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
       }
@@ -141,8 +192,9 @@ export function createApiClient(
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw error;
       }
-      onDisconnect();
-      throw new ApiError('本机服务已退出。', { disconnected: true });
+      checkCurrent(version);
+      disconnect('network');
+      throw new ApiError('暂时无法连接本机服务。', { disconnected: true });
     }
 
     if (!response.ok) {
@@ -152,9 +204,9 @@ export function createApiClient(
         }
         return null;
       });
+      checkCurrent(version);
       if (response.status === 403 && errBody?.error?.code === 'BAD_TOKEN') {
-        tokenBad = true;
-        onDisconnect();
+        disconnect('auth');
         throw new ApiError(errBody.error.message || '令牌无效。', {
           status: 403,
           body: errBody,
@@ -173,6 +225,7 @@ export function createApiClient(
       }
       return null;
     });
+    checkCurrent(version);
     if (!data) {
       throw new ApiError('本机服务没有返回有效结果。');
     }
@@ -191,6 +244,8 @@ export function createApiClient(
 
   function startWatch(): void {
     stopWatch();
+    if (!token) return;
+    const watchToken = token;
     const controller = new AbortController();
     watchController = controller;
     void (async () => {
@@ -198,11 +253,18 @@ export function createApiClient(
         const response = await fetch(
           `/api/session/watch?id=${encodeURIComponent(sessionId)}`,
           {
-            headers: { 'X-Token': token ?? '' },
+            headers: { 'X-Token': watchToken },
             cache: 'no-store',
             signal: controller.signal,
           },
         );
+        if (response.status === 403) {
+          const body: ApiErrorEnvelope | null = await response.json().catch(() => null);
+          if (!controller.signal.aborted && body?.error?.code === 'BAD_TOKEN') {
+            disconnect('auth');
+            return;
+          }
+        }
         if (!response.ok || !response.body) {
           await response.body?.cancel().catch(() => {});
           throw new Error('watch_closed');
@@ -214,11 +276,11 @@ export function createApiClient(
           reader.releaseLock();
         }
         if (!controller.signal.aborted) {
-          onDisconnect();
+          disconnect('network');
         }
       } catch {
         if (!controller.signal.aborted) {
-          onDisconnect();
+          disconnect('network');
         }
       } finally {
         if (watchController === controller) {
@@ -229,17 +291,16 @@ export function createApiClient(
   }
 
   return {
-    setToken: next => {
-      token = next;
-    },
-    isTokenBad: () => tokenBad,
-    resetTokenBad: () => {
-      tokenBad = false;
-    },
-    session: action => post('/api/session', { id: sessionId, action }),
+    setToken,
+    isTokenBad: () => !token,
+    session: action => post('/api/session', { id: sessionId, action },
+      action === 'open' ? AbortSignal.timeout(5_000) : undefined),
     sendCloseKeepalive: () => {
-      stopWatch();
-      if (!token || tokenBad) return;
+      invalidateRequests();
+      if (!token) return;
+      // A delayed close must not terminate the session restored by pageshow.
+      const id = sessionId;
+      sessionId = crypto.randomUUID();
       void fetch('/api/session', {
         method: 'POST',
         keepalive: true,
@@ -247,13 +308,15 @@ export function createApiClient(
           'X-Token': token,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ id: sessionId, action: 'close' }),
+        body: JSON.stringify({ id, action: 'close' }),
       }).catch(() => {});
     },
     startWatch,
-    stopWatch,
+    stopWatch: invalidateRequests,
     isWatching: () => watchController !== null && !watchController.signal.aborted,
     getIdentity: () => request<LocalIdentity>('/api/me'),
+    getShell: () => request<{ shell: TerminalShell; supported: boolean }>('/api/me/shell'),
+    saveShell: shell => post<{ shell: TerminalShell }>('/api/me/shell', { shell, apply: true }),
     getHosts: () => request<{ hosts: HostItem[] }>('/api/hosts'),
     getPublicKey: () => request<LocalPublicKey>('/api/me/key'),
     quickCheck: () => post<{ results: QuickCheckResult[] }>('/api/hosts/quick-check'),

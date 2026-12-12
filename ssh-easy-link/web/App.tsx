@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { ApiError, createApiClient, extractHashToken, type ApiClient } from './api';
+import { ApiError, createApiClient, extractHashToken, initialSessionToken, type ApiClient } from './api';
 import { deriveFullTestOutcome } from './checks';
 import { BackupView } from './BackupView';
 import { HostDetailView } from './HostDetailView';
@@ -303,16 +303,21 @@ function useHostDetailActions({
     }
   }, [apiClient, copyText, handleError, publicKeyRef, setPublicKey]);
 
+  const opening = useRef(new Set<string>());
   const handleOpenTerminal = useCallback(
     async (alias: string) => {
+      if (opening.current.has(alias)) return;
+      opening.current.add(alias);
       try {
         const res = await apiClient.openTerminal(alias);
         if (!res.ok) {
           throw new Error(res.message ?? '无法打开终端。');
         }
-        notify(`已打开终端，正在连「${alias}」`);
+        notify(`已打开终端，正在连「${alias}」${res.message ? ' · ' + res.message : ''}`);
       } catch (error) {
         handleError(error);
+      } finally {
+        opening.current.delete(alias);
       }
     },
     [apiClient, handleError, notify],
@@ -369,6 +374,7 @@ function MainPageView({
   errorBanner,
   actions,
   onHostAdded,
+  onAfterRestore,
   onNotify,
   onReportBanner,
   onError,
@@ -394,6 +400,7 @@ function MainPageView({
   errorBanner: ReactNode;
   actions: HostDetailActions;
   onHostAdded: () => Promise<HostItem[]>;
+  onAfterRestore: () => Promise<void>;
   onReportBanner: (banner: AppErrorBanner | null) => void;
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
@@ -404,8 +411,11 @@ function MainPageView({
   onOpenDetail: (alias: string) => void;
   onOpenManagement: (action: ManagementAction, alias: string) => void;
 }) {
+  if (view.kind === 'connecting') {
+    return <p role="status">正在连接本机服务…</p>;
+  }
   if (view.kind === 'disconnected') {
-    return <DisconnectedCard onRedetect={onRedetect} />;
+    return <DisconnectedCard view={view} onRedetect={onRedetect} />;
   }
 
   const selectedHost =
@@ -472,9 +482,7 @@ function MainPageView({
         apiClient={apiClient}
         errorBanner={errorBanner}
         onReportBanner={onReportBanner}
-        onAfterRestore={async () => {
-          await onHostAdded();
-        }}
+        onAfterRestore={onAfterRestore}
         onNotify={onNotify}
         onError={onError}
       />
@@ -586,6 +594,7 @@ function WorkbenchLayout({
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
 }) {
+  const [restoreRevision, setRestoreRevision] = useState(0);
   const listBusy = loading || checking;
   const bannerNode = (
     <ErrorBanner
@@ -599,6 +608,9 @@ function WorkbenchLayout({
     <>
       <div className="app">
         <Sidebar
+          apiClient={apiClient}
+          restoreRevision={restoreRevision}
+          onNotify={onNotify}
           view={view}
           hosts={hosts}
           results={results}
@@ -644,6 +656,10 @@ function WorkbenchLayout({
               errorBanner={bannerNode}
               actions={actions}
               onHostAdded={onHostAdded}
+              onAfterRestore={async () => {
+                setRestoreRevision(previous => previous + 1);
+                await onHostAdded();
+              }}
               onReportBanner={onReportBanner}
               onNotify={onNotify}
               onError={onError}
@@ -823,8 +839,10 @@ function useHostInventory({
   };
 }
 
+const retryDelays = [1000, 2000, 4000];
+
 export function App() {
-  const [view, setView] = useState<ViewState>({ kind: 'list' });
+  const [view, setView] = useState<ViewState>({ kind: 'connecting' });
   const [reports, setReports] = useState<Record<string, EngineReport>>({});
   const [fingerprints, setFingerprints] = useState<Record<string, HostFingerprints>>({});
   const [testingAliases, setTestingAliases] = useState<Record<string, boolean>>({});
@@ -832,13 +850,16 @@ export function App() {
   const [copiedKey, setCopiedKey] = useState('');
   const [modal, setModal] = useState<ActiveModal | null>(null);
 
-  const viewRef = useRef<ViewState>({ kind: 'list' });
+  const viewRef = useRef<ViewState>(view);
   const testingRef = useRef<Set<string>>(new Set());
   const initGenRef = useRef(0);
   const initializingRef = useRef(false);
   const listVersionRef = useRef(0);
   const modalIdRef = useRef(0);
   const heartbeatRef = useRef<number | null>(null);
+  const retryTimer = useRef<number | undefined>(undefined);
+  const retryCount = useRef(0);
+  const connectedAt = useRef<number | null>(null);
   const apiClientRef = useRef<ApiClient | null>(null);
 
   const updateView = useCallback((next: ViewState) => {
@@ -852,7 +873,9 @@ export function App() {
 
   const stopLifecycle = useCallback(() => {
     initGenRef.current += 1;
+    listVersionRef.current += 1;
     initializingRef.current = false;
+    window.clearTimeout(retryTimer.current);
     if (heartbeatRef.current !== null) {
       window.clearInterval(heartbeatRef.current);
       heartbeatRef.current = null;
@@ -860,18 +883,23 @@ export function App() {
     apiClientRef.current?.stopWatch();
   }, []);
 
-  const enterDisconnected = useCallback(() => {
+  const enterDisconnected = useCallback((reason: 'auth' | 'network') => {
     stopLifecycle();
-    listVersionRef.current += 1;
+    // Opening the session can succeed even when the watch stream immediately fails.
+    if (connectedAt.current !== null && performance.now() - connectedAt.current >= 10_000) {
+      retryCount.current = 0;
+    }
+    connectedAt.current = null;
+    const canRetry = reason === 'network' && retryCount.current < retryDelays.length;
     testingRef.current.clear();
     setTestingAliases({});
     setModal(null);
     clearFeedbackForDisconnect();
-    updateView({ kind: 'disconnected' });
+    updateView({ kind: 'disconnected', reason, retry: canRetry ? 'waiting' : 'idle' });
   }, [clearFeedbackForDisconnect, stopLifecycle, updateView]);
 
   if (apiClientRef.current === null) {
-    apiClientRef.current = createApiClient(extractHashToken(), enterDisconnected);
+    apiClientRef.current = createApiClient(initialSessionToken(), enterDisconnected);
   }
   const apiClient = apiClientRef.current;
 
@@ -908,8 +936,12 @@ export function App() {
   const initialize = useCallback(async () => {
     if (initializingRef.current) return;
     if (apiClient.isTokenBad()) {
-      enterDisconnected();
+      enterDisconnected('auth');
       return;
+    }
+    window.clearTimeout(retryTimer.current);
+    if (viewRef.current.kind === 'disconnected') {
+      updateView({ ...viewRef.current, retry: 'checking' });
     }
     const gen = ++initGenRef.current;
     initializingRef.current = true;
@@ -917,6 +949,7 @@ export function App() {
     try {
       await apiClient.session('open');
       if (initGenRef.current !== gen) return;
+      connectedAt.current = performance.now();
       apiClient.startWatch();
       if (heartbeatRef.current !== null) window.clearInterval(heartbeatRef.current);
       heartbeatRef.current = window.setInterval(() => {
@@ -931,14 +964,10 @@ export function App() {
       if (initGenRef.current !== gen || !hostsList) return;
       await runQuickCheck(requestVersion, hostsList, false);
     } catch (error) {
-      if (isDisconnected() || (error instanceof ApiError && error.disconnected)) {
-        stopLifecycle();
-        return;
-      }
-      if (
-        initGenRef.current === gen &&
-        (activeListVersion === null || activeListVersion === listVersionRef.current)
-      ) {
+      if (initGenRef.current !== gen) return;
+      if (activeListVersion === null) {
+        enterDisconnected(apiClient.isTokenBad() ? 'auth' : 'network');
+      } else if (activeListVersion === listVersionRef.current) {
         handleError(error);
       }
     } finally {
@@ -951,8 +980,17 @@ export function App() {
     handleError,
     isDisconnected,
     runQuickCheck,
-    stopLifecycle,
+    updateView,
   ]);
+
+  useEffect(() => {
+    if (view.kind !== 'disconnected' || view.retry !== 'waiting') return;
+    retryTimer.current = window.setTimeout(() => {
+      retryCount.current += 1;
+      void initialize();
+    }, retryDelays[retryCount.current]);
+    return () => window.clearTimeout(retryTimer.current);
+  }, [view, initialize]);
 
   useEffect(() => {
     void initialize();
@@ -960,22 +998,32 @@ export function App() {
       stopLifecycle();
       apiClient.sendCloseKeepalive();
     };
-    const onHashChange = () => {
-      const supplied = extractHashToken();
-      if (!supplied) return;
+    const restart = () => {
       stopLifecycle();
-      apiClient.setToken(supplied);
-      apiClient.resetTokenBad();
+      retryCount.current = 0;
+      setModal(null);
+      updateView({ kind: 'connecting' });
       void initialize();
     };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) restart();
+    };
+    const onHashChange = () => {
+      const supplied = extractHashToken();
+      if (supplied === null) return;
+      apiClient.setToken(supplied);
+      restart();
+    };
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
     window.addEventListener('hashchange', onHashChange);
     return () => {
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('hashchange', onHashChange);
       stopLifecycle();
     };
-  }, [apiClient, initialize, stopLifecycle]);
+  }, [apiClient, initialize, stopLifecycle, updateView]);
   const actions = useHostDetailActions({
     apiClient,
     hostsRef,

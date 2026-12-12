@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { PILL_META } from './checks';
+import type { ApiClient } from './api';
+import { TerminalSettings } from './TerminalSettings';
 import { Icon } from './icons';
 import { formatHostEndpoint } from './pairHelpers';
 import type {
@@ -162,6 +164,9 @@ function formatIdentitySummary(identity: LocalIdentity): {
 }
 
 export function Sidebar({
+  apiClient,
+  restoreRevision,
+  onNotify,
   view,
   hosts,
   results,
@@ -182,6 +187,9 @@ export function Sidebar({
   testingAliases: Record<string, boolean>;
   listBusy: boolean;
   hostCount: number;
+  apiClient: ApiClient;
+  restoreRevision: number;
+  onNotify: (message: string) => void;
   identity: LocalIdentity;
   theme: ThemeMode;
   onThemeChange: (next: ThemeMode) => void;
@@ -194,6 +202,9 @@ export function Sidebar({
   const activeAlias = view.kind === 'detail' ? view.alias : null;
   const themeDisplay = resolveThemeDisplay(theme);
   const identitySummary = formatIdentitySummary(identity);
+  const connected = view.kind !== 'disconnected' && view.kind !== 'connecting';
+  const showIdentity = connected ||
+    (view.kind === 'disconnected' && view.reason === 'network' && !!identity.computer);
 
   return (
     <aside className="side">
@@ -203,7 +214,7 @@ export function Sidebar({
         </b>
         <span>SSH 简易连接</span>
       </div>
-      <nav className="nav" aria-label="主导航">
+      <nav className="nav" aria-label="主导航" inert={!connected}>
         <a
           href="/"
           aria-current={activeSection === 'list' && activeAlias === null ? 'page' : undefined}
@@ -214,9 +225,9 @@ export function Sidebar({
         >
           <Icon name="out" />
           我能连的电脑
-          <span className="count">{hostCount}</span>
+          {connected && <span className="count">{hostCount}</span>}
         </a>
-        {view.kind !== 'disconnected' && (
+        {connected && (
           <SidebarHostTree
             hosts={hosts}
             results={results}
@@ -251,10 +262,13 @@ export function Sidebar({
         </a>
       </nav>
       <div className="side-foot">
-        <div className="me" title={identitySummary.title}>
-          <b>这台电脑：{identitySummary.computer}</b>
-          {identitySummary.line}
-        </div>
+        {showIdentity && (
+          <div className="me" title={identitySummary.title}>
+            <b>这台电脑：{identitySummary.computer}</b>
+            {identitySummary.line}
+          </div>
+        )}
+        {connected && <TerminalSettings key={restoreRevision} api={apiClient} notify={onNotify} />}
         <div className="theme-seg" role="group" aria-label="外观主题">
           <button
             type="button"
@@ -298,19 +312,31 @@ export function Sidebar({
   );
 }
 
-export function DisconnectedCard({ onRedetect }: { onRedetect: () => void }) {
+export function DisconnectedCard({ view, onRedetect }: {
+  view: Extract<ViewState, { kind: 'disconnected' }>;
+  onRedetect: () => void;
+}) {
+  const needsAuth = view.reason === 'auth';
   return (
-    <div className="card s1">
+    <div className="card s1" aria-live="polite">
       <div className="os">
         <Icon name="alert" />
       </div>
-      <h1>本机服务已退出</h1>
-      <p>
-        页面关闭 60 秒后程序自动退出。重新双击 <b>SSH 简易连接</b> 即可。
-      </p>
-      <button type="button" className="btn pri" onClick={onRedetect}>
-        重新检测
-      </button>
+      <h1>{needsAuth ? '页面授权已失效' : '无法连接本机服务'}</h1>
+      {needsAuth ? (
+        <p>请重新双击 <b>SSH 简易连接</b>，在新打开的页面继续操作。</p>
+      ) : (
+        <>
+          <p>
+            {view.retry === 'waiting' && '正在尝试自动重连。'}
+            {view.retry === 'checking' && '正在检测本机服务。'}
+            如果程序已退出，请重新双击 <b>SSH 简易连接</b>。
+          </p>
+          <button type="button" className="btn pri" disabled={view.retry === 'checking'} onClick={onRedetect}>
+            重新检测
+          </button>
+        </>
+      )}
     </div>
   );
 }

@@ -2,11 +2,42 @@ import {test, expect, HOSTS, ALIASES} from './fixtures.mjs';
 
 const hostsPath = '/api/hosts';
 const currentList = page => page.getByRole('heading', {name: '我能连的电脑', exact: true});
-const serviceExited = page => page.getByRole('heading', {name: '本机服务已退出', exact: true});
+const disconnected = page => page.getByRole('heading', {name: '无法连接本机服务', exact: true});
+const expired = page => page.getByRole('heading', {name: '页面授权已失效', exact: true});
 
 async function save(page, testInfo, name) {
   await page.screenshot({path: testInfo.outputPath(name + '.png'), animations: 'disabled', fullPage: true});
 }
+
+test('本机终端支持宽屏设置、取消、窄屏回读和恢复自动选择', async ({page, app}, testInfo) => {
+  await app.open(page);
+  const open = page.getByRole('button', { name: /^本机终端/ });
+  const panel = page.getByRole('dialog', { name: '本机终端' });
+  await expect(open).toHaveAccessibleName('本机终端，自动选择');
+  await open.click();
+  await expect(panel.getByRole('radio')).toHaveCount(5);
+  await expect(panel.getByText(/登录后，命令由对方电脑的默认环境执行/)).toBeVisible();
+  await expect(panel.getByRole('radio', { name: /自动选择/ })).toBeChecked();
+  await save(page, testInfo, 'default-shell');
+  await panel.getByRole('radio', { name: 'Git Bash' }).check();
+  await panel.getByRole('button', { name: '取消' }).click();
+  await expect(open).toHaveAccessibleName('本机终端，自动选择');
+  await open.click();
+  await panel.getByRole('radio', { name: 'Windows PowerShell' }).check();
+  await panel.getByRole('button', { name: '保存' }).click();
+  await expect(open).toHaveAccessibleName('本机终端，Windows PowerShell');
+  await save(page, testInfo, 'windows-shell');
+  await page.setViewportSize({width: 700, height: 800});
+  await app.open(page);
+  await expect(open).toHaveAccessibleName('本机终端，Windows PowerShell');
+  await open.click();
+  await expect(panel.getByRole('radio', { name: 'Windows PowerShell' })).toBeChecked();
+  await save(page, testInfo, 'narrow-shell');
+  await panel.getByRole('radio', { name: /自动选择/ }).check();
+  await panel.getByRole('button', { name: '保存' }).click();
+  await expect(open).toHaveAccessibleName('本机终端，自动选择');
+  expect(app.terminalCalls).toHaveLength(0);
+});
 
 test('AC-001 无参数启动回环服务、令牌片段抹去、同实例再次启动', async ({page, app, request}, testInfo) => {
   const launch = new URL(app.url);
@@ -95,7 +126,7 @@ test('AC-001 S1 服务断连后在原页面提示重开程序', async ({page, ap
   const quick = page.getByRole('button', {name: '全部测试', exact: true});
   await expect(quick).toBeEnabled();
   await app.stop();
-  await expect(serviceExited(page)).toBeVisible();
+  await expect(disconnected(page)).toBeVisible();
   await expect(page.getByText(/重新双击.*SSH 简易连接/)).toBeVisible();
   await expect(page.getByRole('button', {name:'重新检测', exact:true})).toBeVisible();
   await save(page, testInfo, 'S1-service-disconnected');
@@ -105,9 +136,131 @@ test('AC-001 S1 令牌失效时不继续显示成功页面', async ({page, app},
   const launch = new URL(app.url);
   launch.hash = '#t=invalid-fixture-token';
   await page.goto(launch.toString());
-  await expect(serviceExited(page)).toBeVisible();
+  await expect(expired(page)).toBeVisible();
+  await expect(page.getByRole('button', {name: '重新检测'})).toHaveCount(0);
   await expect(page.getByText(/重新双击.*SSH 简易连接/)).toBeVisible();
   await save(page, testInfo, 'S1-invalid-token');
+});
+
+test('刷新后连续恢复会话，地址栏、常驻存储和新标签页不携带授权', async ({page, app}) => {
+  const sessions = [];
+  const rejected = [];
+  page.on('response', res => {
+    if (res.status() === 403) rejected.push(new URL(res.url()).pathname);
+    if (new URL(res.url()).pathname === '/api/session') {
+      const body = res.request().postDataJSON();
+      if (body.action === 'open') sessions.push(body.id);
+    }
+  });
+  await app.open(page);
+  for (let i = 0; i < 4; i++) {
+    if (i > 0) await page.reload();
+    await expect(currentList(page)).toBeVisible();
+    await expect(page.getByRole('button', {name: '全部测试', exact: true})).toBeEnabled();
+    expect(page.url() === app.baseUrl + '/').toBe(true);
+    expect(await page.evaluate(token => JSON.stringify(localStorage).includes(token), app.token)).toBe(false);
+  }
+  expect(new Set(sessions).size).toBe(4);
+  expect(rejected).toEqual([]);
+  const popup = page.waitForEvent('popup');
+  await page.evaluate(() => { window.open('/', '_blank'); });
+  const other = await popup;
+  await expect(expired(other)).toBeVisible();
+  await other.reload();
+  await expect(expired(other)).toBeVisible();
+  await other.close();
+  const quickChecks = () => app.calls.filter(call => call.path === hostsPath + '/quick-check').length;
+  const before = quickChecks();
+  await page.getByRole('button', { name: '全部测试', exact: true }).click();
+  await expect.poll(quickChecks).toBe(before + 1);
+});
+
+test('新入口优先，错误授权不回退到缓存，重新打开程序可以恢复', async ({page, app}) => {
+  await app.open(page);
+  await expect(currentList(page)).toBeVisible();
+  await page.goto(app.baseUrl + '/#t=invalid-fixture-token');
+  await expect(expired(page)).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  expect(await page.evaluate(token => JSON.stringify(sessionStorage).includes(token), app.token)).toBe(false);
+  await page.reload();
+  await expect(expired(page)).toBeVisible();
+  await page.goto(await app.launchAgain());
+  await expect(currentList(page)).toBeVisible();
+  await page.reload();
+  await expect(currentList(page)).toBeVisible();
+});
+
+test('禁止标签页存储时首开仍可用，刷新给出恢复指引', async ({page, app}) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', {
+    get() { throw new DOMException('blocked', 'SecurityError'); },
+  }));
+  await app.open(page);
+  await expect(currentList(page)).toBeVisible();
+  await page.reload();
+  await expect(expired(page)).toBeVisible();
+  await expect(page.getByText(/重新双击.*SSH 简易连接/)).toBeVisible();
+});
+
+test('网络中断后自动恢复，不重复执行已发出的连接操作', async ({page, app}) => {
+  await app.open(page);
+  const card = page.locator('.hcard').filter({has: page.getByRole('link', { name: ALIASES.ok, exact: true })});
+  await page.route('**/terminal', async route => {
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await card.getByRole('button', {name: '连接', exact: true}).click();
+  await expect(disconnected(page)).toBeVisible();
+  await expect(currentList(page)).toBeVisible();
+  await expect(page.getByRole('button', {name: '全部测试', exact: true})).toBeEnabled();
+  expect(app.terminalCalls).toEqual(['ssh ' + ALIASES.ok]);
+});
+
+test('自动重试有上限，手动重新检测确实发出请求并恢复', async ({page, app}) => {
+  let opens = 0;
+  let offline = true;
+  await page.route('**/api/session', route => {
+    if (route.request().postDataJSON().action === 'open') opens++;
+    return offline ? route.abort('connectionrefused') : route.continue();
+  });
+  await app.open(page);
+  await expect(disconnected(page)).toBeVisible();
+  await expect.poll(() => opens, {timeout: 15000}).toBe(4);
+  await expect(page.getByRole('button', {name: '重新检测'})).toBeEnabled();
+  offline = false;
+  await page.getByRole('button', {name: '重新检测'}).click();
+  await expect(currentList(page)).toBeVisible();
+  expect(opens).toBe(5);
+});
+
+test('会话请求挂起时超时并自动重连，保留本页授权', async ({page, app}) => {
+  let held;
+  await page.route('**/api/session', route => {
+    if (!held && route.request().postDataJSON().action === 'open') {
+      held = route;
+      return;
+    }
+    return route.continue();
+  });
+  try {
+    await app.open(page);
+    await expect(disconnected(page)).toBeVisible();
+    await expect(currentList(page)).toBeVisible();
+  } finally {
+    await held?.abort().catch(() => {});
+  }
+});
+
+test('长连接授权失效后清除本页凭据并停止操作', async ({page, app}) => {
+  await page.route('**/api/session/watch?*', route => route.fulfill({
+    status: 403, json: {error: {code: 'BAD_TOKEN'}},
+  }));
+  await app.open(page);
+  await expect(expired(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: '连接', exact: true })).toHaveCount(0);
+  expect(await page.evaluate(token => JSON.stringify(sessionStorage).includes(token), app.token)).toBe(false);
+  await page.unroute('**/api/session/watch?*');
+  await page.reload();
+  await expect(expired(page)).toBeVisible();
 });
 
 test('AC-001 最后一页断开满 60 秒退出，仍有页签时保持服务', async ({page, app}) => {
@@ -124,6 +277,8 @@ test('AC-001 最后一页断开满 60 秒退出，仍有页签时保持服务', 
   const exited = app.waitForExit().then(() => { exitedAt = performance.now(); });
   const firstClosedAt = performance.now();
   await page.close();
+  await second.reload();
+  await expect(currentList(second)).toBeVisible();
   await expect.poll(() => performance.now() - firstClosedAt, {timeout: 65_000, intervals:[250, 1000]}).toBeGreaterThanOrEqual(60_000);
   expect(exitedAt).toBeNull();
   await expect(currentList(second)).toBeVisible();

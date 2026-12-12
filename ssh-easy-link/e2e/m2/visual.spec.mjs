@@ -251,7 +251,7 @@ for (const width of [1280, 700]) {
       await app.open(page);
       await expect(quickButton(page)).toBeEnabled();
       await app.stop();
-      await expect(title(page,'本机服务已退出')).toBeVisible();
+      await expect(title(page,'无法连接本机服务')).toBeVisible();
       await capture(page,testInfo,'S1',width);
     });
     expect(external).toEqual([]);

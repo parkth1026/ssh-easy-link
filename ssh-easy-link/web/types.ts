@@ -100,6 +100,8 @@ export interface QuickCheckResult {
   why?: string;
 }
 
+export type TerminalShell = 'auto' | 'pwsh' | 'powershell' | 'gitbash' | 'cmd';
+
 export interface LocalIdentity {
   computer?: string;
   user?: string;
@@ -193,12 +195,13 @@ export type InboundDialogState =
 export type BackupDialogState = BackupItem | null;
 
 export type ViewState =
+  | { kind: 'connecting' }
   | { kind: 'list' }
   | { kind: 'detail'; alias: string }
   | { kind: 'in' }
   | { kind: 'backups' }
   | { kind: 'pair' }
-  | { kind: 'disconnected' };
+  | { kind: 'disconnected'; reason: 'auth' | 'network'; retry: 'waiting' | 'checking' | 'idle' };
 
 export interface AppErrorBanner {
   message: string;
