@@ -2,28 +2,17 @@ import { afterEach, expect, test } from '../m1/harness.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fingerprintOf, icacls, makeKey } from '../m1/helpers.mjs';
+import { fingerprintOf, icacls, makeKey, sandbox } from '../m1/helpers.mjs';
 import { ensureBuiltExe, startSandboxWeb } from '../m2/helpers.mjs';
 
 let ctx;
-let localSandbox;
-
-function currentUserSid() {
-  const out = spawnSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  const parts = (out.stdout || '').trim().split(',');
-  return (parts[1] || '').replaceAll('"', '').trim();
-}
+let fixture;
 
 function unlockForInspection(file) {
-  if (!file || !fs.existsSync(file)) return;
-  const sid = currentUserSid();
-  if (!sid) return;
+  if (!fs.existsSync(file)) return;
   spawnSync(
     path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe'),
-    [file, '/grant', `*${sid}:(F)`],
+    [file, '/reset'],
     { encoding: 'utf8', windowsHide: true },
   );
 }
@@ -37,20 +26,22 @@ function relockAdminOnly(file) {
 }
 
 afterEach(async () => {
-  if (localSandbox) {
-    unlockForInspection(path.join(localSandbox, 'administrators_authorized_keys'));
+  try {
+    await ctx?.cleanup();
+  } finally {
+    ctx = null;
+    if (fixture) {
+      unlockForInspection(path.join(fixture.data, 'administrators_authorized_keys'));
+      fixture.cleanup();
+      fixture = null;
+    }
   }
-  await ctx?.cleanup();
-  ctx = null;
-  localSandbox = null;
 });
 
 test('AC-003 授权钥匙增删均先计划后执行，沙箱文件内容正确且 icacls 只剩 SYSTEM 与 Administrators', async () => {
   ensureBuiltExe();
-  ctx = await startSandboxWeb('', {});
-  localSandbox = path.join(ctx.box.root, 'local-sandbox');
-  fs.mkdirSync(localSandbox, { recursive: true });
-  await ctx.cleanup();
+  fixture = sandbox();
+  const localSandbox = fixture.data;
 
   ctx = await startSandboxWeb('', {
     SSH_EASY_LINK_LOCAL_SANDBOX: localSandbox,

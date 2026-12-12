@@ -2,25 +2,17 @@ import { afterEach, expect, test } from '../m1/harness.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeKey } from '../m1/helpers.mjs';
+import { makeKey, sandbox } from '../m1/helpers.mjs';
 import { ensureBuiltExe, startSandboxWeb } from '../m2/helpers.mjs';
 
 let ctx;
-let localSandbox;
+let fixture;
 
-function unlockAdminKeys(sandboxDir) {
-  if (!sandboxDir) return;
-  const file = path.join(sandboxDir, 'administrators_authorized_keys');
+function unlockForInspection(file) {
   if (!fs.existsSync(file)) return;
-  const out = spawnSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  const sid = ((out.stdout || '').trim().split(',')[1] || '').replaceAll('"', '').trim();
-  if (!sid) return;
   spawnSync(
     path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe'),
-    [file, '/grant', `*${sid}:(F)`],
+    [file, '/reset'],
     { encoding: 'utf8', windowsHide: true },
   );
 }
@@ -35,22 +27,24 @@ function readElevateLog(file) {
 }
 
 afterEach(async () => {
-  unlockAdminKeys(localSandbox);
-  await ctx?.cleanup();
-  ctx = null;
-  localSandbox = null;
+  try {
+    await ctx?.cleanup();
+  } finally {
+    ctx = null;
+    if (fixture) {
+      unlockForInspection(path.join(fixture.data, 'administrators_authorized_keys'));
+      fixture.cleanup();
+      fixture = null;
+    }
+  }
 });
 
 test('AC-004 普通用户主进程经提权适配器单次拉起 accept … --apply --json 并原样返回其 Report', async () => {
   ensureBuiltExe();
-  ctx = await startSandboxWeb('', {});
-  localSandbox = path.join(ctx.box.root, 'local-allow');
-  const elevateLog = path.join(ctx.box.root, 'elevate-allow.jsonl');
-  const keyDir = path.join(ctx.box.root, 'keys');
-  fs.mkdirSync(localSandbox, { recursive: true });
-  fs.mkdirSync(keyDir, { recursive: true });
-  const key1 = makeKey(keyDir, 'admin_key');
-  await ctx.cleanup();
+  fixture = sandbox();
+  const localSandbox = fixture.data;
+  const elevateLog = path.join(fixture.root, 'elevate-allow.jsonl');
+  const key1 = makeKey(fixture.ssh, 'admin_key');
 
   ctx = await startSandboxWeb('', {
     SSH_EASY_LINK_LOCAL_SANDBOX: localSandbox,
@@ -97,11 +91,9 @@ test('AC-004 普通用户主进程经提权适配器单次拉起 accept … --ap
 
 test('AC-004 假提权适配器模拟用户取消 UAC 时返回明确 FAIL 且沙箱文件与备份零改动', async () => {
   ensureBuiltExe();
-  ctx = await startSandboxWeb('', {});
-  localSandbox = path.join(ctx.box.root, 'local-cancel');
-  const elevateLog = path.join(ctx.box.root, 'elevate-cancel.jsonl');
-  fs.mkdirSync(localSandbox, { recursive: true });
-  await ctx.cleanup();
+  fixture = sandbox();
+  const localSandbox = fixture.data;
+  const elevateLog = path.join(fixture.root, 'elevate-cancel.jsonl');
 
   ctx = await startSandboxWeb('', {
     SSH_EASY_LINK_LOCAL_SANDBOX: localSandbox,
