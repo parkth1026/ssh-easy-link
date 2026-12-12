@@ -279,7 +279,8 @@ export function checkDependencyAndScriptLocks({
   for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
     const deps = packageJsonObj[section] ?? {};
     for (const [pkg, ver] of Object.entries(deps)) {
-      if (!ALLOWED_NPM_PACKAGES.has(pkg)) {
+      const labDependency = section === 'devDependencies' && pkg === 'ssh2' && ver === '1.17.0';
+      if (!labDependency && !ALLOWED_NPM_PACKAGES.has(pkg)) {
         violations.push({
           rule: 'R5_DEPENDENCY_AND_SCRIPT_LOCK',
           file: 'package.json',

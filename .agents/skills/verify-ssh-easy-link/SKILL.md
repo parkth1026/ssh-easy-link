@@ -74,11 +74,38 @@ node ssh-easy-link/scripts/trial.mjs --hold
 
 ## Drive
 
-1. **全套快测与契约套件（首选）**：
-   - 日常改代码后快测（串联 Go 单测 + 静态护栏 + 跳过 60 秒等待的 M1–M5 黑盒套件，约 30 秒）：
-     `npm --prefix ssh-easy-link run test:fast`
-   - 发布或收尾前全量验收（含 60 秒空闲自动退出与 Playwright 无头 `chromium_headless_shell` 51 条场景）：
-     `npm --prefix ssh-easy-link test && npm --prefix ssh-easy-link run test:e2e`
+### 在 Windows 上验证配对与退出后重连
+
+准备 Windows x64、Git、Node.js 22.12 或更高版本、npm 和 Go 1.27.4。确认 `C:\Windows\System32\OpenSSH` 下有 `ssh.exe`、`ssh-keygen.exe` 和 `ssh-keyscan.exe`。无需启动本机 `sshd`。
+
+1. 在仓库根目录安装锁定依赖和 Playwright 的 Chromium Headless Shell (无头浏览器)。
+
+   ```powershell
+   npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
+   npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
+   ```
+
+2. 运行 `npm --prefix ssh-easy-link run verify`。脚本构建当前 Windows EXE，再用 `node:test` 串行执行下表中的套件。单独复跑也会先构建。
+
+   | 单独复跑 | 验证范围 |
+   | --- | --- |
+   | `npm --prefix ssh-easy-link run test:ssh` | 系统 OpenSSH 客户端与内存中的 ssh2 服务端配对 |
+   | `npm --prefix ssh-easy-link run test:journey` | 在浏览器完成配对，退出产品后用系统客户端按别名重新登录 |
+   | `npm --prefix ssh-easy-link run test:faults` | 注入故障，检查失败状态与清理结果 |
+
+3. 按终端输出找到包目录下的 `artifacts/verify/<UUID>.json`。每次执行写入新文件。检查 `results` 中的构建和用例状态。构建失败、所选套件失败或未执行均返回非零退出码。只复跑一项时，其他套件标记为 `NOT_RUN`。失败用例的 `location` 只显示文件名和行号。无法定位异常时，显示用例声明位置。
+
+服务端只在回环地址上模拟 Linux 响应。只用虚构账号和随机内存口令。配对快测禁止截图或启用 Playwright trace (跟踪记录)。这组测试不覆盖真实远端系统、Linux 或 macOS 主机、桌面唤起及下列 M1–M5 回归套件。
+
+### Windows 发布回归
+
+完成上面的依赖安装。确认本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。运行 `npm --prefix ssh-easy-link run verify:release`。
+
+脚本依次执行 `npm test`（Go 与 M1–M5，含 60 秒空闲退出）、`npm run test:e2e`（Playwright）和 `npm run verify`（配对快测）。任一步失败即停止。以整条命令的退出码判定发布回归结果。JSON 报告只记录配对快测，`notRun` 只描述该步骤。发布回归不验证虚拟机或真实远端主机。
+
+### 其他验证入口
+
+1. 日常运行 `npm --prefix ssh-easy-link run test:fast`。它执行 Go 单测、静态护栏和 M1–M5 黑盒套件，跳过 60 秒等待。
 2. **驱动 `--json` CLI**：
    - 改动类动作必须验证两段式契约：先不带 `--apply` 断言退出码 `2`、`Executed === false` 且 `Rows` 含 `State === "PLAN"`；再带 `--apply` 断言退出码 `0` 且生成 v2 备份目录。
 3. **驱动本机 `sshd` 与桌面唤起边界的硬性禁忌**：

@@ -9,6 +9,20 @@
 
 > 注：旧版仅支持 Windows 的 C# 实现 `windows-ssh-link/`（地图 #6）已完成 CLI 契约固化并从主干退役，完整历史归档于 Git 提交记录。
 
+## Windows 本地回归
+
+准备 Windows x64、Git、Node.js 22.12 或更高版本、npm、Go 1.27.4 和系统 OpenSSH 客户端。在仓库根目录安装依赖和无头浏览器。
+
+```powershell
+npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
+npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
+```
+
+- 配对快测运行 `npm --prefix ssh-easy-link run verify`。它使用内存中的 SSH 服务端，无需启动本机 `sshd`。
+- 发布前运行 `npm --prefix ssh-easy-link run verify:release`。本机 `sshd` 须在回环端口 22 提供 Ed25519 主机密钥。命令依次执行 Go 与 M1–M5 测试、Playwright 端到端测试和配对快测。任一步失败即停止。
+
+两条命令均不验证虚拟机或真实远端主机。查看[配对报告与单项复跑方法](.agents/skills/verify-ssh-easy-link/SKILL.md#drive)。
+
 ## Issue 编号对照
 
 历史提交里的编号来自原仓库 parking-agents，GitHub 会把旧链接自动跳转到这里。

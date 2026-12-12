@@ -17,6 +17,21 @@ test('全仓当前源码零护栏违例（R1–R8 全部通过）', () => {
   expect(violations).toEqual([]);
 });
 
+test('R5 只允许在开发依赖中使用 ssh2@1.17.0', () => {
+  const check = (section, version) => checkDependencyAndScriptLocks({
+    goModText: '',
+    packageRelFiles: [],
+    packageJsonObj: { [section]: { ssh2: version } },
+  });
+  expect(check('devDependencies', '1.17.0')).toEqual([]);
+  for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    expect(check(section, '1.17.0')[0].rule).toBe('R5_DEPENDENCY_AND_SCRIPT_LOCK');
+  }
+  for (const version of ['1.17.1', '^1.17.0']) {
+    expect(check('devDependencies', version)[0].rule).toBe('R5_DEPENDENCY_AND_SCRIPT_LOCK');
+  }
+});
+
 test('R1–R6 故障注入自检：6 类历史真机与门禁违例均被精确拦截', () => {
   // R1：前端或引擎硬编码原型假地址 / 假身份
   const r1 = checkPrototypeLiterals({

@@ -335,16 +335,17 @@ func recordRollbackOutcome(r *Report, ok bool, okDetail, warnDetail string) {
 	r.Meta.Set("rolledBack", ok)
 }
 
-func (e *Engine) strictArgsForWeb(alias, ip, key string, connectTimeout int) []string {
-	args := e.strictArgs(alias, key, connectTimeout)
-	dial := dialHost(ip)
-	if dial == ip {
-		return args
+func webDialOptions(t *Target) []string {
+	dial := dialHost(t.Ip)
+	if dial == t.Ip {
+		return nil
 	}
-	withOverride := make([]string, 0, len(args)+2)
-	withOverride = append(withOverride, "-o", "HostName="+dial)
-	withOverride = append(withOverride, args...)
-	return withOverride
+	return []string{"-o", "HostName=" + dial, "-o", "HostKeyAlias=" + t.HostID(),
+		"-o", "GlobalKnownHostsFile=none", "-o", "IdentityAgent=none"}
+}
+
+func (e *Engine) strictArgsForWeb(t *Target, key string) []string {
+	return slices.Concat(webDialOptions(t), e.strictArgs(t.Alias, key, 5))
 }
 
 func (e *Engine) webVerifyPublicKey(ctx context.Context, t *Target, key string) error {
@@ -353,7 +354,7 @@ func (e *Engine) webVerifyPublicKey(ctx context.Context, t *Target, key string) 
 		r.Add("ssh -G", "FAIL", err.Error(), "")
 		return err
 	}
-	args := e.strictArgsForWeb(t.Alias, t.Ip, key, 5)
+	args := e.strictArgsForWeb(t, key)
 	who, err := e.sshContext(ctx, with(args, "whoami"), 20*time.Second)
 	if err != nil {
 		r.Add("公钥认证", "FAIL", err.Error(), "")
@@ -398,7 +399,7 @@ func (e *Engine) webCloseTempPassword(ctx context.Context, t *Target, targetOS, 
 		r.Add(stage, "WARN", "目标账号不是管理员，未能自动关闭临时密码登录。", "")
 		return false, false
 	}
-	args := e.strictArgsForWeb(t.Alias, t.Ip, key, 5)
+	args := e.strictArgsForWeb(t, key)
 	restore, err := e.sshContext(ctx, with(args, remoteRestorePasswordCommand(targetOS)), 30*time.Second)
 	if err != nil {
 		r.Add(stage, "WARN", err.Error(), "")
@@ -428,9 +429,7 @@ func (e *Engine) webCloseTempPassword(ctx context.Context, t *Target, targetOS, 
 			"-o", "PreferredAuthentications=none",
 			"-o", "ConnectTimeout=5",
 		}
-		if dial := dialHost(t.Ip); dial != t.Ip {
-			probeArgs = append(probeArgs, "-o", "HostName="+dial)
-		}
+		probeArgs = append(probeArgs, webDialOptions(t)...)
 		probeArgs = append(probeArgs, t.Alias, "exit")
 		probe, err := e.sshContext(ctx, probeArgs, 15*time.Second)
 		if err != nil {

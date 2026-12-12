@@ -12,6 +12,11 @@
     "test:fast": "node scripts/test-suite.mjs --fast",
     "test": "node scripts/test-suite.mjs",
     "test:e2e": "playwright test --config playwright.config.mjs",
+    "test:ssh": "node scripts/verify.mjs ssh",
+    "test:journey": "node scripts/verify.mjs journey",
+    "test:faults": "node scripts/verify.mjs faults",
+    "verify": "node scripts/verify.mjs",
+    "verify:release": "npm test && npm run test:e2e && npm run verify",
     "trial": "node scripts/trial.mjs"
   },
   "dependencies": {
@@ -23,6 +28,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "ssh2": "1.17.0",
     "typescript": "7.0.2",
     "vite": "8.4.2"
   }
