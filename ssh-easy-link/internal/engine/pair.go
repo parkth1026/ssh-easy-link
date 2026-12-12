@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -259,6 +260,40 @@ func (e *Engine) runAskpassSSH(ctx context.Context, ip string, port int, user, k
 	served := srv.Served()
 	srv.Close()
 	return askpassSSHRun{result: res, served: served, err: runErr}
+}
+
+var loginRejected = regexp.MustCompile("(?im)^(?:[^\\r\\n]+@[^\\r\\n]+: )?Permission denied \\([a-z0-9@.,_-]+\\)\\.?\\s*$")
+
+func reportUnconfirmedInstall(r *Report, t *Target, run askpassSSHRun) {
+	stderr := run.result.Stderr
+	retry := "all"
+	switch {
+	case !run.served && hostKeyFailure.MatchString(stderr):
+		r.Add("主机校验", "FAIL", "对方电脑的身份指纹与本机记录不一致，请先核对新指纹。", "")
+	case !run.served && networkFailure.MatchString(stderr):
+		r.Add("TCP", "FAIL", fmt.Sprintf("连不上 %s:%d（密码未发送）。", t.Ip, t.Port), "")
+		retry = "bootstrap"
+	case run.served && run.result.ExitCode == 255 && loginRejected.MatchString(stderr):
+		r.Add("密码认证", "FAIL", "密码不对，或者账号不存在。", "")
+		retry = "password"
+	case run.served:
+		r.Add("公钥放置", "FAIL", "未收到对方电脑的安装确认，无法确认公钥是否已授权、临时密码登录是否已关闭。", "请在对方电脑检查授权公钥和密码登录设置，再重新连接。")
+	case run.err != nil:
+		r.Add("密码认证", "FAIL", run.err.Error(), "")
+	default:
+		r.Add("密码认证", "FAIL", "无法完成登录，密码未发送。", "请检查对方电脑的 SSH 登录设置。")
+	}
+	r.Meta.Set("retry", retry)
+}
+
+func installFailure(run askpassSSHRun, outcome remoteOutcome) string {
+	if run.err != nil {
+		return run.err.Error()
+	}
+	if outcome.hasError || run.result.ExitCode != 0 {
+		return cmp.Or(outcome.errText, run.result.Stderr, "写入远端公钥或权限失败。")
+	}
+	return ""
 }
 
 func rollbackNeedForOutcome(outcome remoteOutcome) (needRevoke bool, needRestorePw bool) {
@@ -660,36 +695,14 @@ func WebPairLink(body map[string]any) WebResponse {
 			}
 			return cancelledPairReport("link")
 		}
-		if sshRun.err != nil {
-			if outcome.result != nil || outcome.hasError {
-				rbOK := e.rollbackRemoteBestEffort(t.Ip, t.Port, t.User, targetOS, tempKnown, password, pub, needRevoke, needRestorePw)
-				r.Add("公钥放置", "FAIL", sshRun.err.Error(), "")
-				recordRollbackOutcome(r, rbOK, "已恢复对方电脑上的设置。", "未能完整回滚对方电脑上的设置，请在对方电脑检查授权公钥与 sshd_config。")
-				return finish()
-			}
-			r.Add("密码认证", "FAIL", sshRun.err.Error(), "")
-			r.Meta.Set("retry", "all")
+		if !outcome.hasError && (parseErr != nil || outcome.result == nil) {
+			reportUnconfirmedInstall(r, t, sshRun)
 			return finish()
 		}
-
-		if sshRun.result.ExitCode != 0 || parseErr != nil || outcome.result == nil {
-			if outcome.hasError || parseErr != nil {
-				rbOK := e.rollbackRemoteBestEffort(t.Ip, t.Port, t.User, targetOS, tempKnown, password, pub, needRevoke, needRestorePw)
-				detail := outcome.errText
-				if detail == "" && parseErr != nil {
-					detail = parseErr.Error()
-				}
-				r.Add("公钥放置", "FAIL", cmp.Or(detail, sshRun.result.Stderr, "写入远端公钥或权限失败。"), "")
-				recordRollbackOutcome(r, rbOK, "已恢复对方 sshd_config 并重启 sshd。", "未能完整回滚对方电脑上的设置，请在对方电脑检查授权公钥与 sshd_config。")
-				return finish()
-			}
-			if !sshRun.served && networkFailure.MatchString(sshRun.result.Stderr) {
-				r.Add("TCP", "FAIL", fmt.Sprintf("连不上 %s:%d（密码未发送）。", t.Ip, t.Port), "")
-				r.Meta.Set("retry", "bootstrap")
-				return finish()
-			}
-			r.Add("密码认证", "FAIL", "密码不对，或者账号不存在。", "")
-			r.Meta.Set("retry", "password")
+		if detail := installFailure(sshRun, outcome); detail != "" {
+			r.Add("公钥放置", "FAIL", detail, "")
+			rbOK := e.rollbackRemoteBestEffort(t.Ip, t.Port, t.User, targetOS, tempKnown, password, pub, needRevoke, needRestorePw)
+			recordRollbackOutcome(r, rbOK, "已恢复对方电脑上的设置。", "未能完整回滚对方电脑上的设置，请在对方电脑检查授权公钥与 sshd_config。")
 			return finish()
 		}
 
@@ -865,33 +878,13 @@ func WebRepairHost(alias, password string) WebResponse {
 			}
 			return cancelledPairReport("repair")
 		}
-		if sshRun.err != nil {
-			r.Add("密码认证", "FAIL", sshRun.err.Error(), "")
-			r.Meta.Set("retry", "all")
+		if !outcome.hasError && (parseErr != nil || outcome.result == nil) {
+			reportUnconfirmedInstall(r, t, sshRun)
 			return finish()
 		}
-		if sshRun.result.ExitCode != 0 || parseErr != nil || outcome.result == nil {
-			if outcome.hasError || parseErr != nil {
-				detail := outcome.errText
-				if detail == "" && parseErr != nil {
-					detail = parseErr.Error()
-				}
-				r.Add("公钥放置", "FAIL", cmp.Or(detail, sshRun.result.Stderr, "写入远端公钥或权限失败。"), "")
-				r.Meta.Set("retry", "all")
-				return finish()
-			}
-			if hostKeyFailure.MatchString(sshRun.result.Stderr) {
-				r.Add("主机校验", "FAIL", "对方电脑的身份指纹与本机记录不一致，请先核对新指纹。", "")
-				r.Meta.Set("retry", "all")
-				return finish()
-			}
-			if !sshRun.served && networkFailure.MatchString(sshRun.result.Stderr) {
-				r.Add("TCP", "FAIL", fmt.Sprintf("连不上 %s:%d（密码未发送）。", t.Ip, t.Port), "")
-				r.Meta.Set("retry", "bootstrap")
-				return finish()
-			}
-			r.Add("密码认证", "FAIL", "密码不对，或者账号不存在。", "")
-			r.Meta.Set("retry", "password")
+		if detail := installFailure(sshRun, outcome); detail != "" {
+			r.Add("公钥放置", "FAIL", detail, "")
+			r.Meta.Set("retry", "all")
 			return finish()
 		}
 
