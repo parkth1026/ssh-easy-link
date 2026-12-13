@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EXE, PACKAGE } from '../tests/m1/helpers.mjs';
 
-const file = 'artifacts/verify/instance-' + randomUUID() + '.json';
+const file = process.env.SSH_EASY_LINK_CHILD_REPORT || 'artifacts/verify/instance-' + randomUUID() + '.json';
 const results = Object.fromEntries([
   'build', 'launch', 'process', 'owner', 'instance', 'unauthorized', 'hostsBefore',
   'browser', 'emptyList', 'reload', 'openPair', 'form', 'browserClosed', 'noSubmit', 'hostsAfter', 'cleanup',

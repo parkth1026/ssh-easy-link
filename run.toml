@@ -108,7 +108,7 @@ run = ["npm", "--prefix", "ssh-easy-link", "run", "verify"]
 [[actions]]
 id = "verify.release"
 name = "运行 Windows 发布验收"
-desc = "每轮独立构建三平台程序和端到端测试程序，依次执行 Go、M1–M5、浏览器、正式实例与 SSH 协议测试，核对 Windows 程序摘要。需要本机 sshd 在回环端口 22 提供 Ed25519 主机密钥和 Chromium 无头浏览器。失败即停。报告保存在 ssh-easy-link/artifacts/verify/。不签名、不发布。"
+desc = "每轮独立构建三平台程序和端到端测试程序，依次执行 Go、M1–M5、浏览器、正式实例与 SSH 协议测试，核对三平台程序摘要。需要本机 sshd 在回环端口 22 提供 Ed25519 主机密钥和 Chromium 无头浏览器。失败即停，后续阶段标为 NOT_RUN。每轮在 ssh-easy-link/artifacts/verify/ 生成同名 Markdown 与 JSON 报告。不签名、不发布。"
 kind = "test"
 run = ["npm", "--prefix", "ssh-easy-link", "run", "verify:release"]
 

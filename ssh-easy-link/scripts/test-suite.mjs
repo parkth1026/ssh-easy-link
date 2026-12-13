@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { measuredChild } from './verification-child.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,19 +7,18 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(SCRIPT_DIR, '..');
 const fast = process.argv.includes('--fast');
 
-function runNode(args) {
-  const r = spawnSync(process.execPath, args, {
+async function runNode(args, kind) {
+  const code = await measuredChild(process.execPath, args, {
     cwd: PACKAGE_DIR,
-    stdio: 'inherit',
     windowsHide: true,
-  });
-  if (r.status !== 0) {
-    process.exit(r.status ?? 1);
+  }, kind);
+  if (code !== 0) {
+    process.exit(code);
   }
 }
 
-if (!process.env.SSH_EASY_LINK_TEST_RUN) runNode([path.join(SCRIPT_DIR, 'build.mjs'), '--all', '--if-needed']);
-runNode([path.join(SCRIPT_DIR, 'test-go.mjs')]);
+if (!process.env.SSH_EASY_LINK_TEST_RUN) await runNode([path.join(SCRIPT_DIR, 'build.mjs'), '--all', '--if-needed']);
+await runNode([path.join(SCRIPT_DIR, 'test-go.mjs')]);
 
 // Collect all M1-M5 black-box test files
 const suites = ['m1', 'm2', 'm3', 'm4', 'm5'];
@@ -39,13 +38,14 @@ for (const m of suites) {
 
 // Run 500ms-headroom wall-clock process-tree test solo without sibling process-creation contention
 if (fs.existsSync(timingSensitive)) {
-  runNode(['--test', path.relative(PACKAGE_DIR, timingSensitive)]);
+  await runNode(['--test', ...(process.env.SSH_EASY_LINK_EVIDENCE ? ['--test-reporter=tap'] : []), path.relative(PACKAGE_DIR, timingSensitive)], 'node-solo');
 }
 
 // Fan out remaining suites at bounded 4-way concurrency
 const testArgs = ['--test', '--test-concurrency=4'];
+if (process.env.SSH_EASY_LINK_EVIDENCE) testArgs.push('--test-reporter=tap');
 if (fast) {
   testArgs.push('--test-skip-pattern=满 60 秒后进程自动退出');
 }
 testArgs.push(...parallelFiles);
-runNode(testArgs);
+await runNode(testArgs, 'node-parallel');

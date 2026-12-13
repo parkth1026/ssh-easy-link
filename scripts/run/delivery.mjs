@@ -21,7 +21,8 @@ function check(dir) {
   for (const file of ['run', 'run.cmd', 'run.schema.json', 'run.toml', 'scripts/run.mjs', 'scripts/vendor/toml/LICENSE',
     'ssh-easy-link/package-lock.json', 'ssh-easy-link/package.json', 'ssh-easy-link/e2e/binary.mjs',
     'ssh-easy-link/playwright.config.mjs', 'ssh-easy-link/internal/engine/terminal_shell.go', 'ssh-easy-link/web/TerminalSettings.tsx']) need(file);
-  for (const name of ['build', 'dist', 'guardrails', 'trial', 'test-suite', 'test-go', 'verification', 'verify-instance', 'verify']) {
+  for (const name of ['build', 'dist', 'guardrails', 'trial', 'test-suite', 'test-go', 'verification',
+    'verification-child', 'verification-playwright', 'verification-report', 'verify-instance', 'verify']) {
     need('ssh-easy-link/scripts/' + name + '.mjs');
   }
   const { actions } = JSON.parse(execFileSync(process.execPath, ['scripts/run.mjs', '--json'], {

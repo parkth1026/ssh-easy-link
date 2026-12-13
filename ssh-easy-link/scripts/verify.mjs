@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { EXE } from '../tests/m1/helpers.mjs';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -54,6 +55,7 @@ if (process.platform === 'win32') {
   const build = process.env.SSH_EASY_LINK_TEST_RUN ? { status: 0 } : spawnSync(process.execPath, ['scripts/build.mjs'], {
     stdio: 'ignore', windowsHide: true, env: { ...process.env, CI: '1' },
   });
+  if (build.status === 0) report.exeSha256 = createHash('sha256').update(readFileSync(EXE)).digest('hex');
   results.build = { status: build.status === 0 ? 'PASS' : 'FAIL', exitCode: build.status };
 } else {
   results.build = { status: 'NOT_RUN', reason: 'Windows required' };
@@ -83,6 +85,6 @@ for (const [name, result] of Object.entries(results)) {
 }
 console.log('NOT_RUN', report.notRun.join(', '));
 mkdirSync('artifacts/verify', { recursive: true });
-const output = `artifacts/verify/${randomUUID()}.json`;
+const output = process.env.SSH_EASY_LINK_CHILD_REPORT || `artifacts/verify/${randomUUID()}.json`;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
 console.log(output);
