@@ -20,8 +20,9 @@ npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
 
 - 检查网页能否正常使用，运行 `.\run.cmd verify.instance`。它在隔离实例中从空列表刷新并打开配对页，核对未提交连接，并在退出后保留脱敏报告。
 - 配对快测运行 `.\run.cmd verify.ssh`。它使用内存中的 SSH 服务端，无需启动本机 `sshd`。
-- 发布前运行 `.\run.cmd verify.release`。本机 `sshd` 须在回环端口 22 提供 Ed25519 主机密钥。命令依次执行 Go 与 M1–M5 测试、Playwright 端到端测试、正式程序的启动与刷新和配对快测。任一步失败即停止。
-
+- 在 Windows PowerShell 里单独复跑浏览器用例时，用 `npm.cmd` 保留 Playwright 参数。例如 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off --grep "AC-001 I7" e2e/m4/inbound.spec.mjs`。
+- 发布前运行 `.\run.cmd verify.release`。本机 `sshd` 须在回环端口 22 提供 Ed25519 主机密钥。命令依次执行 Go 与 M1–M5 测试、Playwright 端到端测试、正式程序的启动与刷新和配对快测。发布验收始终跑完整计划。任一步失败即停止，后续阶段标为 `NOT_RUN`。
+- 在 `ssh-easy-link/artifacts/verify/` 查看同一轮的 `release-<UUID>.md`、`.json` 和同名子目录。报告记录 Git 版本、工作区是否有改动、程序摘要、各阶段状态和用例计数。
 - 提交前运行 `.\run.cmd gate.delivery`，确认 Git 暂存区包含启动和验收所需的入口及依赖。每轮验收使用独立的程序目录。报告写入 `ssh-easy-link/artifacts/verify/`。
 - 试用时运行 `.\run.cmd prod.web`。仅替换同程序路径、同数据目录的空闲试用实例。启动日志不含登录令牌。
 

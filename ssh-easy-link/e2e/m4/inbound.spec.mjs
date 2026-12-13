@@ -163,7 +163,13 @@ test('AC-001 I7 本机是 Mac：不提供任何开关，引导打开系统设置
 
   const openSettingsBtn = page.getByRole('button', { name: '打开「系统设置 → 共享」', exact: true });
   await expect(openSettingsBtn).toBeVisible();
+  const settingsOpened = page.waitForResponse(response =>
+    response.url() === app.baseUrl + '/api/local/system-settings' &&
+    response.request().method() === 'POST' &&
+    response.ok(),
+  );
   await openSettingsBtn.click();
+  await settingsOpened;
   expect(app.systemSettingsCalls).toHaveLength(1);
 
   app.patchLocal({
@@ -176,4 +182,5 @@ test('AC-001 I7 本机是 Mac：不提供任何开关，引导打开系统设置
   await expect(page.getByText('已开启', { exact: true })).toBeVisible();
   await expect(page.getByText(`ssh design@${MAC_IP}`, { exact: true })).toBeVisible();
   await expect(page.getByRole('switch')).toHaveCount(0);
+  expect(app.systemSettingsCalls).toHaveLength(1);
 });

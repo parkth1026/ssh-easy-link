@@ -33,7 +33,7 @@ Preconditions:
 - 在仓库根目录逐条运行。Playwright 用例用 `app.openInbound(page)` 进入页面。每例独立准备数据，默认服务已开启，有两把钥匙。仅在测试实例确认变更。
 
 ```powershell
-npm --prefix ssh-easy-link run test:e2e -- --trace off inbound.spec.mjs security.spec.mjs keys.spec.mjs
+npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off inbound.spec.mjs security.spec.mjs keys.spec.mjs
 node --test --test-concurrency=1 ssh-easy-link/tests/m4/accept-cli.test.mjs ssh-easy-link/tests/m4/elevation.test.mjs ssh-easy-link/tests/m4/keys-acl.test.mjs
 ```
 

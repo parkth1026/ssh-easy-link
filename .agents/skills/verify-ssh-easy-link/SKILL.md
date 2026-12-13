@@ -69,7 +69,9 @@ Playwright 按角色和名称定位控件。脚本执行以下步骤。
 
 ### Windows 发布回归
 
-确认本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。运行 `.\run.cmd verify.release`。依次执行 `npm test`（Go、M1 至 M5，含 60 秒空闲退出）、`npm run test:e2e`（Playwright）、正式程序的启动与刷新和 `npm run verify`。任一步失败即停止。以整条命令的退出码判定结果。配对报告及其 `notRun` 只覆盖最后一步。两组验证均不覆盖虚拟机或跨机连接。
+确认本机 `sshd` 在回环端口 22 提供 Ed25519 主机密钥。运行 `.\run.cmd verify.release`。依次执行 `npm test`（Go、M1 至 M5，含 60 秒空闲退出）、`npm run test:e2e`（Playwright）、正式程序的启动与刷新和 `npm run verify`。任一步失败即停止。以整条命令的退出码判定结果。在 `ssh-easy-link/artifacts/verify/` 按命令输出的 UUID 查看本轮 `release-<UUID>.md`、`.json` 和同名子目录。先看失败阶段、退出码和检查项，再查子报告。后续阶段显示 `NOT_RUN`。工作区有改动时，Git tree 只标识已提交的版本。虚拟机和跨机连接需另行验证。
+
+在 PowerShell 里显式调用 `npm.cmd`。部分版本的 `npm.ps1` 会丢失参数分隔符 `--`。只复跑单项时，用 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off --retries 0 --grep "AC-001 I7" e2e/m4/inbound.spec.mjs`。参数只传给 Playwright。发布验收始终执行完整计划。
 
 ## Evidence
 

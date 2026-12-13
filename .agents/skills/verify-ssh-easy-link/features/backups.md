@@ -22,7 +22,7 @@ Preconditions:
 - 在 Windows 按 [主技能](../SKILL.md) 准备工具。先运行 `node ssh-easy-link/scripts/build.mjs --if-needed`。使用测试创建的临时配置和备份。不要对个人配置执行恢复。
 - `manage.test.mjs` 要求本机 sshd 在回环端口 22 提供 Ed25519 主机密钥，端口 1 关闭。只用测试中不存在的账号。单测恢复可独立运行，无需启动 sshd。
 
-1. **列表**。运行 `npm --prefix ssh-easy-link run test:e2e -- --trace off e2e/m4/backup.spec.mjs`。检查 `.card .row` 按时间倒序显示操作和文件。v1 行只有 **只能查看**，v2 行有 **恢复**。
+1. **列表**。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m4/backup.spec.mjs`。检查 `.card .row` 按时间倒序显示操作和文件。v1 行只有 **只能查看**，v2 行有 **恢复**。
 2. **恢复弹窗**。点用户配置行的 **恢复**。在 `getByRole('dialog')` 核对 `.plan li` 中的文件和 **恢复前会先备份当前文件**。焦点应在 **取消**。取消后 `app.restoreCalls` 为空。改选含 `sshd_config` 的测试行，应出现 **需要管理员权限。** 确认后弹窗关闭，模拟恢复只执行一次。
 3. **计划与执行**。运行 `node --test ssh-easy-link/tests/m1/cli-compat.test.mjs ssh-easy-link/tests/m1/manage.test.mjs ssh-easy-link/tests/m4/accept-cli.test.mjs`。对有效的 `connect rename` 和 `accept` 变更，先用 `--json` 预览。核对退出码 2、`Executed=false`、全部 `PLAN` 行和 `Meta.needsAdmin`。比较配置、指纹文件和备份目录，确认预览未改写。授权的沙箱执行加 `--apply` 后检查退出码 0 和实际改动。缺少必需权限时应失败，CLI 不自行提权。
 4. **文件回读**。运行 `node --test ssh-easy-link/tests/m1/backup.test.mjs`。测试先改名，再用 `backups --json` 取 v2 的 `manifest`。用 `connect restore --manifest` 指定该文件预览，退出码应为 2，配置字节不变。加 `--apply` 执行后退出码应为 0。原始字节和 `icacls` 回读的访问权限应复原。新备份的 `manifest.json` 应为 v2，文件摘要应匹配恢复前的字节。v1 和目录外的清单均应返回 1。

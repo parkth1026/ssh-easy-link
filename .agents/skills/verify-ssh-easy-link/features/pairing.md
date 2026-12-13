@@ -20,7 +20,7 @@
 
 Preconditions:
 
-- 按 [主技能](../SKILL.md) 准备 Windows 和系统 OpenSSH。运行 `npm --prefix ssh-easy-link run test:e2e -- --trace off e2e/m3` 检查模拟网页场景。
+- 按 [主技能](../SKILL.md) 准备 Windows 和系统 OpenSSH。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m3` 检查模拟网页场景。
 - 运行 `npm --prefix ssh-easy-link run verify` 检查配对、复连和故障。该套件用回环 ssh2 服务端模拟 Linux，无需本机 sshd。只让套件使用随机内存口令。禁止代输密码、截图或录制跟踪。
 
 1. **双卡**。用 `getByRole('region', { name: '在这台电脑填写对方信息' })` 定位左卡。右卡区域名为 **对方电脑操作**。左卡为空时右卡显示网段示例。填入测试地址和账号后，右卡 `.see` 应同步显示两项供核对。

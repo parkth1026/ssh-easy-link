@@ -24,7 +24,7 @@
 Preconditions:
 
 - 按 [主技能](../SKILL.md) 准备 Windows、系统 OpenSSH 和 Playwright。空列表用新沙箱。其余网页用例由 `e2e/m2/fixtures.mjs` 提供模拟主机和检查结果。
-- 在仓库根目录运行 `npm --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/list e2e/m2/detail e2e/m2/dialogs`。
+- 在仓库根目录运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/list e2e/m2/detail e2e/m2/dialogs`。
 
 1. **空列表**。运行 `.\run.cmd verify.instance`。脚本从 **还没有连好的电脑** 点 `getByRole('button', { name: '连一台新电脑' })`。同名标题出现，地址和账号为空且可编辑，**先填对方地址与账号** 禁用。核对报告中 `openPair`、`form`、`noSubmit` 和 `hostsAfter`。进入[配对页](pairing.md)后应无提交，主机列表仍为空。
 2. **列表**。点 **全部测试**。检查期间按钮禁用，`.hcard .pill` 显示 **检查中**。结束后按钮恢复。受管卡显示 **能连上**、**连不上**、**免密失效** 或 **身份变了**。手写配置只显示 **端口已通** 或 **连不上**。
@@ -32,9 +32,9 @@ Preconditions:
 4. **详情**。点卡片的别名链接，再点 **查看明细**。`.checks li` 应有五项。点 **再测一次** 后按钮暂时禁用，全通过后明细折叠。连接失败时 `.banner.bad` 提供 **改地址**，免密失效时提供 **重新配对**。手写配置点 **完整测试** 后仍只读。
 5. **终端与复制**。分别点列表和详情的 **连接**，再点侧栏的 **终端连接** 加别名。核对 `app.terminalCalls` 中的命令与所选别名一致。点列表的 **复制 ssh** 加别名或详情 `.code` 内的 **复制**。核对 **已复制** 和 `app.clipboardCalls` 中的命令。
 6. **管理**。点 **名字** 或 **对方地址与端口** 行的 **修改**。重名应阻止提交。核对弹窗 `.plan li` 的全部步骤，点 **保存并测试** 后应重新测试地址。从 **身份变了** 或 **重新确认身份** 打开新旧指纹对比，默认聚焦 **先不连**。点 **删除** 后切换收回钥匙选项，计划应更新。手写配置用 **交给本程序管理**。取消时执行请求为零，确认时只发一次。
-7. 启动与退出单跑 `npm --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/shell`。首次打开后地址栏片段清空，再次启动复用同一端口。保留一个页签 60 秒后仍能点 **全部测试**。关闭最后一个页签后，进程应在满 60 秒且不足 65 秒时退出。服务断开时原页面显示 **本机服务已退出**。
+7. 启动与退出单跑 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/shell`。首次打开后地址栏片段清空，再次启动复用同一端口。保留一个页签 60 秒后仍能点 **全部测试**。关闭最后一个页签后，进程应在满 60 秒且不足 65 秒时退出。服务断开时原页面显示 **无法连接本机服务**，并提供 **重新检测** 按钮。
 
-8. **外观**。运行 `npm --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/visual`。在 1280 和 700 像素宽的窗口检查页面没有横向滚动和外部请求。宽窗口核对当前主题的 `aria-pressed` 和实际背景色。窄窗口核对按钮名称随主题变化。
+8. **外观**。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/visual`。在 1280 和 700 像素宽的窗口检查页面没有横向滚动和外部请求。宽窗口核对当前主题的 `aria-pressed` 和实际背景色。窄窗口核对按钮名称随主题变化。
 
 ## Gotchas
 
