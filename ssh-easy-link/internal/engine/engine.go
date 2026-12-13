@@ -1127,10 +1127,12 @@ func (e *Engine) serviceHostKeys(s *sshdService) ([]HostKey, error) {
 	}
 	var keys []HostKey
 	for _, line := range strings.Split(raw.Stdout, "\n") {
-		rest, ok := strings.CutPrefix(line, "hostkey ")
-		if !ok {
+		line = jsTrim(line)
+		separator := strings.IndexAny(line, " \t")
+		if separator < 0 || !strings.EqualFold(line[:separator], "hostkey") {
 			continue
 		}
+		rest := line[separator:]
 		file := strings.TrimSuffix(strings.TrimPrefix(jsTrim(rest), `"`), `"`)
 		file = programDataToken.ReplaceAllLiteralString(file, programData()) + ".pub"
 		if !isFile(file) {
@@ -1140,7 +1142,8 @@ func (e *Engine) serviceHostKeys(s *sshdService) ([]HostKey, error) {
 		if err != nil {
 			return nil, err
 		}
-		if strings.HasPrefix(jsTrim(text), "ssh-dss ") {
+		fields := strings.Fields(text)
+		if len(fields) > 0 && (fields[0] == "ssh-dss" || fields[0] == "ssh-mldsa44-ed25519@openssh.com") {
 			continue
 		}
 		pub, err := parsePublicKey(text)
