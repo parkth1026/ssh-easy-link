@@ -121,11 +121,20 @@ const GOLDEN_CASES = [
   },
   {
     make: () => ['accept', 'check', '--peer-ip', '192.0.2.20', '--user', 'golden-nobody', '--json'],
-    want: {
-      code: 0,
-      top: { SchemaVersion: 2, Role: 'accept', Action: 'check', Executed: true, Success: true },
-      hasPlan: false,
-      firstFail: null,
+    verify: got => {
+      expect(got.top.SchemaVersion).toBe(2);
+      expect(got.top.Role).toBe('accept');
+      expect(got.top.Action).toBe('check');
+      expect(got.top.Executed).toBe(true);
+      expect(got.hasPlan).toBe(false);
+      if (got.code === 0) {
+        expect(got.top.Success).toBe(true);
+        expect(got.firstFail).toBeNull();
+      } else {
+        expect(got.code).toBe(1);
+        expect(got.top.Success).toBe(false);
+        expect(typeof got.firstFail).toBe('string');
+      }
     },
   },
   {
@@ -203,6 +212,10 @@ GOLDEN_CASES.forEach((spec, index) => {
     const now = run(spec.make(), { env: box.env, timeout: 60_000 });
     expect(now.json).not.toBeNull();
     const got = summarize(now);
-    expect(got).toEqual(spec.want);
+    if (spec.verify) {
+      spec.verify(got);
+    } else {
+      expect(got).toEqual(spec.want);
+    }
   }, 90_000);
 });

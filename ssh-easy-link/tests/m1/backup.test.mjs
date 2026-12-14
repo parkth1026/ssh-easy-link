@@ -29,7 +29,7 @@ test('--apply 先写 v2 备份：原始字节、所有者/DACL、SHA256、做了
   expect(manifest.What).toContain('办公室电脑');
   const entry = manifest.Files.find(f => f.Path.toLowerCase() === box.config.toLowerCase());
   expect(entry.Existed).toBe(true);
-  expect(entry.Sddl).toMatch(/^O:S-1-5-.*D:/);
+  expect(entry.Sddl).toMatch(/^O:(?:S-1-\d+(?:-\d+)+|[A-Z]{2})G:.*D:/);
   expect(entry.Sha256).toBe(sha(original));
   expect(fs.readFileSync(path.join(r.json.Backup, entry.Copy)).equals(original)).toBe(true);
 });

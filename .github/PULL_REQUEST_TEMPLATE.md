@@ -1,13 +1,13 @@
-## 变更摘要
+## Summary / 变更摘要
 
-- 说明本次修改解决的问题与关键行为变化
+- Describe the problem solved and key user-facing changes / 说明本次修改解决的问题与关键行为变化
 
-## 关联 Issue
+## Related Issue / 关联 Issue
 
 - Closes #
 
-## 验证证据
+## Verification / 验证证据
 
-- [ ] `.\run.cmd gate`（或 `./run gate`）通过
-- [ ] `.\run.cmd test.fast`（或 `./run test.fast`）通过
-- [ ] 已确认变更与日志不含真实 IP、账号、主机名或私钥
+- [ ] `.\run.cmd gate` (or `./run gate`) passed
+- [ ] `.\run.cmd test.fast` (or `./run test.fast`) passed
+- [ ] Verified no real IPs, accounts, hostnames, or private keys in diff or logs

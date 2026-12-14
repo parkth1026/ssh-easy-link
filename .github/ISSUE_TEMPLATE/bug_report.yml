@@ -1,39 +1,41 @@
-name: Bug Report
-description: 报告程序缺陷、配对失败或平台兼容问题
+name: Bug Report / 缺陷报告
+description: Report a bug, pairing failure, or platform compatibility issue / 报告程序缺陷、配对失败或平台兼容问题
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        提交前请先脱敏真实 IP、主机名、账号与私钥内容。示例地址请使用 `192.0.2.10`。
+        Please redact real IPs, hostnames, usernames, and private keys before submitting. Use `192.0.2.10` for example addresses.
+        提交前请脱敏真实 IP、主机名、账号与私钥，示例地址请使用 `192.0.2.10`。
   - type: input
     id: version
     attributes:
-      label: 程序版本
-      description: 运行 `ssh-easy-link --version` 的输出
+      label: Version / 程序版本
+      description: Output of `ssh-easy-link --version`
       placeholder: ssh-easy-link 0.3.0
     validations:
       required: true
   - type: dropdown
     id: platform
     attributes:
-      label: 操作系统与架构
+      label: Platform / 操作系统与架构
       options:
         - Windows x64
         - Linux x64
+        - Linux arm64
         - macOS arm64
-        - 跨平台（请在下文说明两端系统）
+        - Cross-platform (specify both sides below)
     validations:
       required: true
   - type: textarea
     id: description
     attributes:
-      label: 问题描述与复现步骤
-      description: 请说明使用的入口（本地网页 / CLI）、执行步骤、预期结果与实际结果
+      label: Description & Reproduction Steps / 问题描述与复现步骤
+      description: Entry point (Web UI / CLI), steps to reproduce, expected vs. actual behavior
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: 脱敏输出或错误截图
-      description: 若使用 CLI，可粘贴脱敏后的 `--json` 输出
+      label: Redacted Output or Screenshots / 脱敏输出或截图
+      description: Optional redacted `--json` output or screenshots

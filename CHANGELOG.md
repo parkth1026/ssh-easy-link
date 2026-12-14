@@ -1,21 +1,21 @@
 # Changelog
 
-本文件记录 `ssh-easy-link` 的主要用户可见变更。版本号遵循 [Semantic Versioning](https://semver.org/)，CLI 报告结构由独立的 `SchemaVersion` 字段控制。
+All notable user-facing changes to `ssh-easy-link` are documented here. Versions follow [Semantic Versioning](https://semver.org/); the CLI JSON report schema is versioned independently via `SchemaVersion`.
 
 ## [0.3.0] - 2026-12-15
 
-首个跨平台 Go 单文件公开版本。
+First public cross-platform Go single-binary release. / 首个跨平台 Go 单文件公开版本。
 
 ### Added
-- **跨平台单文件程序**：内嵌 React/Vite 本地网页界面与 `--json` CLI（`SchemaVersion=2`），提供 Windows x64、Linux x64/arm64 与 macOS arm64 四个零依赖可执行文件。
-- **发起端（`connect`）完整管理**：支持免密配对（`link`）、主机列表与并发探活（`list --check`）、6 项连通验证（`test`）、改名（`rename`）、修改地址/端口/账号（`edit`）、重信主机指纹（`retrust`）、免密修复（`repair`）、删除与远端吊销（`remove`）、接管手写配置（`adopt`）。
-- **被连接端（`accept`）本机管理**：支持本机状态查询（`status`）、启用/停止 `sshd`（`serve` / `stop`）、开机自启（`autostart`）、密码登录开关与零钥匙防锁死（`password-login`）、防火墙来源收窄（`firewall`）、端口修改（`port`）与授权公钥管理（`setup` / `revoke`）。
-- **v2 备份与恢复**：每次变更前自动写入原文件字节、权限/DACL 与 SHA256 备份，支持一键恢复（`backups` / `restore`）。
-- **Windows 本机终端选择**：支持在网页全局记住本机终端（PowerShell 7 / Windows PowerShell / Git Bash / CMD），不可用时按顺序自动回退。
-- **AI Agent 技能分发打包**：新增 MIT 许可证与 `dist.skill` 打包动作，生成包含 `SKILL.md` 与三平台单文件程序的精简分发树。
-- **统一任务与验收入口**：提供 `./run` 与 `.\run.cmd` 统一动作入口，以及发布验收与静态工程护栏（R1–R8）。
+- **Cross-platform single binaries / 跨平台单文件程序**: Embedded React/Vite local web UI and `--json` CLI (`SchemaVersion=2`) for Windows x64, Linux x64/arm64, and macOS arm64.
+- **Client management (`connect`) / 发起端完整管理**: Passwordless pairing (`link`), host listing & concurrent reachability checks (`list --check`), 6-step connectivity test (`test`), rename, edit, host-key retrust, repair, remove with optional remote revoke, and handwritten config adoption (`adopt`).
+- **Server management (`accept`) / 被连接端本机管理**: Status inspection (`status`), `sshd` start/stop (`serve`/`stop`), autostart toggle, password-login toggle with zero-key lockout guard, firewall source allowlists (`firewall`), port changes (`port`), and authorized key management (`setup`/`revoke`).
+- **Restorable v2 backups / v2 备份与恢复**: Automatic pre-mutation snapshots of original bytes, permissions/DACLs, and SHA-256 checksums (`backups` / `restore`).
+- **Local terminal selector (Windows) / Windows 本机终端选择**: Persists preferred terminal (PowerShell 7, Windows PowerShell, Git Bash, CMD) with automatic fallback.
+- **AI Agent skill packager / 技能分发打包**: MIT license and `dist.skill` action for building minimal skill distribution trees.
+- **CI/CD & Open-Source Governance / 自动化与开源治理**: GitHub Actions CI (`ci.yml`), automated Release with `SHA256SUMS.txt` and build provenance attestations (`release.yml`), and bilingual documentation (`README.md` / `README.zh-CN.md`).
 
 ### Security
-- 本地网页服务仅监听 `127.0.0.1` 随机端口并校验一次性 `X-Token` 请求头；关闭全部标签页满 60 秒自动退出。
-- 密码零落盘，剪贴板复制屏蔽历史记录与云同步并避免远程桌面延迟渲染死锁。
-- 兼容 Windows OpenSSH 10.4 主机公钥导出与异构 OpenSSH 后量子 KEX 回退。
+- Loopback-only web UI (`127.0.0.1`) with one-time `X-Token` authentication and 60-second idle auto-exit.
+- Zero password persistence, clipboard history/cloud-sync exclusion, and remote-desktop clipboard deadlock prevention.
+- Compatible with Windows OpenSSH 10.4 host-key export and heterogeneous post-quantum KEX fallback.

@@ -1,26 +1,28 @@
-# Security Policy
+# Security Policy / 安全策略
 
-## 支持的版本
+## Supported Versions / 支持的版本
+
+Security fixes are currently provided for the latest `0.3.x` release.
 
 当前仅对最新发布的 `0.3.x` 版本提供安全修复。
 
-## 安全模型边界
+## Security Boundaries / 安全模型边界
 
-`ssh-easy-link` 处理本机 SSH 配置、公钥授权与系统防火墙规则，遵循以下硬性边界：
+- **Zero password persistence / 密码零落盘**: Passwords are never written to CLI arguments, config files, or logs. Web pairing uses an in-memory one-time loopback token (`SSH_ASKPASS`) and clears memory immediately after use.
+- **Loopback-only web server / 仅监听本地回环**: The local web UI binds exclusively to `127.0.0.1:<random-port>` and validates a one-time `X-Token` header on all `/api/*` endpoints.
+- **On-demand elevation / 按需单次提权**: The main process never runs persistently as Administrator/root; elevation is requested per action only when required.
+- **Zero-key lockout guard / 零钥匙防锁死**: Disabling password login is rejected when zero authorized keys are present.
 
-- **密码零落盘**：密码不会写入命令行参数、配置文件或日志。网页配对通过本机 `127.0.0.1` 一次性内存令牌驱动 `SSH_ASKPASS`，用后清零。
-- **仅监听本地回环**：本地网页服务仅绑定 `127.0.0.1` 随机端口，所有 `/api/*` 请求校验一次性 `X-Token` 请求头。
-- **按需单次提权**：主进程不常驻管理员或 root 权限，仅在执行需提权的 `accept` 动作时单次申请系统提权。
-- **零钥匙防锁死**：当本机授权公钥数为 0 时，拒绝关闭密码登录。
+## Reporting a Vulnerability / 报告安全漏洞
 
-## 报告安全漏洞
+Do **not** open a public GitHub Issue for undisclosed security vulnerabilities.
 
 请勿通过公开 GitHub Issue 提交未披露的安全漏洞。
 
-请使用 GitHub 仓库的 **Security → Advisories → Report a vulnerability**（私密安全公告通道）提交报告，并在报告中附上：
+Please report privately via **Security -> Advisories -> Report a vulnerability** on this repository and include:
 
-1. 受影响的平台与程序版本（`ssh-easy-link --version` 输出）。
-2. 最小复现步骤（请先脱敏真实 IP、主机名、账号与私钥）。
-3. 预期安全边界与实际影响范围。
+1. Platform and version (`ssh-easy-link --version`).
+2. Minimal reproduction steps (redact all real IPs, hostnames, usernames, and private keys).
+3. Expected security boundary and observed impact.
 
-我们将在收到报告后的 72 小时内确认受理并同步修复进度。
+We aim to acknowledge reports within 72 hours.
