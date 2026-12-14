@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useI18n } from './i18n';
 import { Icon, OsBadge } from './icons';
 import { formatHostEndpoint } from './pairHelpers';
 import { StatusPill } from './ShellViews';
@@ -50,17 +51,18 @@ function HostRowActions({
   onCopySsh: () => void;
   onOpenManagement: (action: ManagementAction) => void;
 }) {
+  const { lang, t } = useI18n();
   if (status === 'ok' || status === 'port_open') {
     return (
       <>
         <button type="button" className="btn sm" onClick={onOpenTerminal}>
           <Icon name="term" />
-          连接
+          {t('连接')}
         </button>
         <button
           type="button"
           className={`btn sm ghost icon${isCopied ? ' done' : ''}`}
-          aria-label={`复制 ssh ${host.alias}`}
+          aria-label={lang === 'en' ? `Copy ssh ${host.alias}` : `复制 ssh ${host.alias}`}
           onClick={onCopySsh}
         >
           <Icon name={isCopied ? 'check' : 'copy'} />
@@ -71,7 +73,7 @@ function HostRowActions({
   if (status === 'unreachable') {
     return (
       <button type="button" className="btn sm" onClick={onOpenDetail}>
-        怎么修
+        {t('怎么修')}
       </button>
     );
   }
@@ -82,14 +84,14 @@ function HostRowActions({
     return (
       <button type="button" className="btn sm" onClick={() => onOpenManagement('repair')}>
         <Icon name="key" />
-        重新配对
+        {t('重新配对')}
       </button>
     );
   }
   if (status === 'hostkey_changed') {
     return (
       <button type="button" className="btn sm" onClick={() => onOpenManagement('retrust')}>
-        对比指纹
+        {t('对比指纹')}
       </button>
     );
   }
@@ -117,6 +119,7 @@ function HostRowCard({
   onCopySsh: () => void;
   onOpenManagement: (action: ManagementAction) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="hcard">
       <div className="row hrow">
@@ -133,7 +136,7 @@ function HostRowCard({
             >
               {host.alias}
             </a>
-            {!host.managed && <span className="tag">原有配置</span>}
+            {!host.managed && <span className="tag">{t('原有配置')}</span>}
           </div>
           <HostRowSubline host={host} status={status} why={why} busy={busy} />
         </div>
@@ -168,12 +171,13 @@ function LocalIdentityPanel({
   onCopyPublicKey: () => void;
   onOpenFolder: () => void;
 }) {
-  const keyName = publicKey?.name || '这台电脑的公钥';
+  const { t } = useI18n();
+  const keyName = publicKey?.name || t('这台电脑的公钥');
   return (
     <details className="adv">
       <summary>
         <Icon name="chev" className="i chev" />
-        高级：这台电脑的钥匙
+        {t('高级：这台电脑的钥匙')}
       </summary>
       <div className="card">
         <div className="row">
@@ -182,14 +186,14 @@ function LocalIdentityPanel({
           </span>
           <div className="grow">
             <div className="t">{keyName}</div>
-            <div className="d">配对时放到对方电脑上的公钥；私钥只留本机。</div>
+            <div className="d">{t('配对时放到对方电脑上的公钥；私钥只留本机。')}</div>
           </div>
           <button type="button" className="btn sm" onClick={onCopyPublicKey}>
             <Icon name="copy" />
-            {keyCopied ? '已复制' : '复制公钥'}
+            {keyCopied ? t('已复制') : t('复制公钥')}
           </button>
           <button type="button" className="btn sm ghost" onClick={onOpenFolder}>
-            打开文件夹
+            {t('打开文件夹')}
           </button>
         </div>
       </div>
@@ -204,10 +208,11 @@ function EmptyHostsState({
   loading: boolean;
   onOpenPair: () => void;
 }) {
+  const { t } = useI18n();
   if (loading) {
     return (
       <div className="card empty">
-        <progress className="spin" aria-label="加载中" /> 正在读取配置……
+        <progress className="spin" aria-label={t('正在加载')} /> {t('正在读取配置……')}
       </div>
     );
   }
@@ -216,11 +221,11 @@ function EmptyHostsState({
       <div className="os">
         <Icon name="link" />
       </div>
-      <h2>还没有连好的电脑</h2>
-      <p>一屏配好，约 2 分钟。</p>
+      <h2>{t('还没有连好的电脑')}</h2>
+      <p>{t('一屏配好，约 2 分钟。')}</p>
       <button type="button" className="btn pri lg" onClick={onOpenPair}>
         <Icon name="plus" />
-        连一台新电脑
+        {t('连一台新电脑')}
       </button>
     </div>
   );
@@ -261,6 +266,7 @@ export function HostListView({
   onCopyPublicKey: () => void;
   onOpenFolder: () => void;
 }) {
+  const { t } = useI18n();
   const listBusy = checking || loading;
   const managedHosts = hosts.filter(item => item.managed);
   const unmanagedHosts = hosts.filter(item => !item.managed);
@@ -291,16 +297,16 @@ export function HostListView({
     <>
       <div className="ph">
         <div>
-          <h1>我能连的电脑</h1>
+          <h1>{t('我能连的电脑')}</h1>
           <div className="dir-chip">
             <span className="node">
               <Icon name="laptop" />
-              这台电脑
+              {t('这台电脑')}
             </span>
             <span className="arr">──▶</span>
             <span className="node target">
               <Icon name="server" />
-              其他电脑
+              {t('其他电脑')}
             </span>
           </div>
         </div>
@@ -312,12 +318,12 @@ export function HostListView({
             onClick={onCheckAll}
           >
             <Icon name="pulse" />
-            全部测试
+            {t('全部测试')}
           </button>
           {hosts.length > 0 && (
             <button type="button" className="btn pri" onClick={onOpenPair}>
               <Icon name="plus" />
-              连一台新电脑
+              {t('连一台新电脑')}
             </button>
           )}
         </div>
@@ -330,7 +336,7 @@ export function HostListView({
           <div className="hcards">{managedHosts.map(renderCard)}</div>
           {unmanagedHosts.length > 0 && (
             <>
-              <h2 className="sec">ssh 配置里原有的（仅检查端口）</h2>
+              <h2 className="sec">{t('ssh 配置里原有的（仅检查端口）')}</h2>
               <div className="hcards">{unmanagedHosts.map(renderCard)}</div>
             </>
           )}

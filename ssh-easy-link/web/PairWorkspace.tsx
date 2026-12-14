@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { ApiError, type ApiClient } from './api';
+import { useI18n } from './i18n';
 import { getOsMeta, Icon } from './icons';
 import {
   defaultPairAlias,
@@ -466,12 +467,13 @@ function PairAddressField({
   ipError: string;
   onAddressChange: (next: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className={ipError ? 'field err' : 'field'}>
       <label className="field-label" htmlFor="pair-ip">
         <span className="ab">A</span>
-        对方地址 (IP)
-        <span className="hint">可加 :端口</span>
+        {t('对方地址 (IP)')}
+        <span className="hint">{t('可加 :端口')}</span>
       </label>
       <input
         id="pair-ip"
@@ -509,12 +511,13 @@ function PairUserField({
   isReady: boolean;
   onUserChange: (next: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="field">
       <label className="field-label" htmlFor="pair-user">
         <span className="ab">B</span>
-        对方登录账号
-        {!isReady && <span className="hint">对照 B</span>}
+        {t('对方登录账号')}
+        {!isReady && <span className="hint">{t('对照 B')}</span>}
       </label>
       <input
         id="pair-user"
@@ -546,6 +549,7 @@ function PairPasswordField({
   onPasswordChange: (next: string) => void;
   onToggleShowPw: () => void;
 }) {
+  const { t } = useI18n();
   useLayoutEffect(() => {
     const input = passwordInputRef.current;
     if (!input) return;
@@ -561,8 +565,8 @@ function PairPasswordField({
         <span className="ab k">
           <Icon name="key" />
         </span>
-        对方登录密码
-        <span className="hint">只用一次，不保存</span>
+        {t('对方登录密码')}
+        <span className="hint">{t('只用一次，不保存')}</span>
       </label>
       <span className="pwrow">
         <input
@@ -571,7 +575,7 @@ function PairPasswordField({
           type={showPw ? 'text' : 'password'}
           name="password"
           autoComplete="off"
-          placeholder="对方电脑的开机/登录密码"
+          placeholder={t('对方电脑的开机/登录密码')}
           onChange={event => onPasswordChange(event.target.value)}
         />
         <button
@@ -581,7 +585,7 @@ function PairPasswordField({
           onClick={onToggleShowPw}
         >
           <Icon name="eye" />
-          {showPw ? '隐藏' : '显示'}
+          {showPw ? t('隐藏') : t('显示')}
         </button>
       </span>
     </div>
@@ -603,14 +607,15 @@ function PairAliasControl({
   onExpandAlias: () => void;
   onAliasChange: (next: string) => void;
 }) {
+  const { t } = useI18n();
   if (!showAliasInput) {
     return (
       <div className="alias-inline">
-        <span>连接名</span>
+        <span>{t('连接名')}</span>
         <code>{effectiveAlias}</code>
         <button className="btn sm ghost" type="button" onClick={onExpandAlias}>
           <Icon name="edit" />
-          改名
+          {t('改名')}
         </button>
       </div>
     );
@@ -619,7 +624,7 @@ function PairAliasControl({
   return (
     <div className={aliasError ? 'field err' : 'field'}>
       <label className="field-label" htmlFor="pair-alias">
-        给它起个名字
+        {t('给它起个名字')}
       </label>
       <input
         id="pair-alias"
@@ -627,7 +632,7 @@ function PairAliasControl({
         type="text"
         name="alias"
         value={effectiveAlias}
-        placeholder="支持中文，如「办公室电脑」"
+        placeholder={t('支持中文，如「办公室电脑」')}
         autoComplete="off"
         spellCheck={false}
         aria-invalid={aliasError ? 'true' : undefined}
@@ -689,30 +694,31 @@ function PairMineCard({
   onCancel: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const { t } = useI18n();
   const pillClass = `pill ${derived.pillTone}${derived.pillSpin ? ' has-spin' : ''}`;
   const submitClass = derived.canStart
     ? 'btn pri lg full'
     : `btn lg full${derived.primarySpin ? ' waiting-disabled' : ''}`;
 
   return (
-    <section className="pcard card-mine" aria-label="在这台电脑填写对方信息">
+    <section className="pcard card-mine" aria-label={t('在这台电脑填写对方信息')}>
       <div className="host-hd">
         <span className="pc-glyph">
           <Icon name="laptop" />
         </span>
         <div className="meta">
-          <b>这台电脑（我）</b>
+          <b>{t('这台电脑（我）')}</b>
           <span>{derived.mineSub}</span>
         </div>
         <span className={pillClass}>
-          {derived.pillSpin && <progress className="spin" aria-label="等待对方就绪" />}
-          {derived.pillText}
+          {derived.pillSpin && <progress className="spin" aria-label={t('等待对方就绪')} />}
+          {t(derived.pillText)}
         </span>
       </div>
       <form className="pcard-body" onSubmit={onSubmit} noValidate>
         <div className="whose-tag">
           <Icon name="server" />
-          <span>以下全填【对方电脑】的信息</span>
+          <span>{t('以下全填【对方电脑】的信息')}</span>
         </div>
         <PairFailureBanner
           failure={failure}
@@ -749,12 +755,12 @@ function PairMineCard({
           onAliasChange={onAliasChange}
         />
         <details className="fp-details">
-          <summary>高级：对方身份指纹（首次自动信任）</summary>
-          <p>{fingerprint ? groupedFingerprint(fingerprint) : '连通后自动读取'}</p>
+          <summary>{t('高级：对方身份指纹（首次自动信任）')}</summary>
+          <p>{fingerprint ? groupedFingerprint(fingerprint) : t('连通后自动读取')}</p>
         </details>
         <div className="pair-foot-acts">
           <button className="btn ghost" type="button" onClick={onCancel}>
-            取消
+            {t('取消')}
           </button>
           <button
             className={submitClass}
@@ -762,15 +768,15 @@ function PairMineCard({
             type="submit"
             disabled={!derived.canStart}
           >
-            {derived.primarySpin && <progress className="spin" aria-label="等待对方就绪" />}
-            {derived.primaryText}
+            {derived.primarySpin && <progress className="spin" aria-label={t('等待对方就绪')} />}
+            {t(derived.primaryText)}
           </button>
         </div>
         {derived.showForceTry && (
           <div className="pair-escape">
-            <span>已在对方跑完命令仍未变绿？</span>
+            <span>{t('已在对方跑完命令仍未变绿？')}</span>
             <button type="button" onClick={onForceTry}>
-              强制尝试一次
+              {t('强制尝试一次')}
             </button>
           </div>
         )}
@@ -817,15 +823,16 @@ function PairFormStage({
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
 }) {
+  const { lang, t } = useI18n();
   const header = (
     <>
       <button type="button" className="crumb" onClick={onBack}>
         <Icon name="back" />
-        我能连的电脑
+        {t('我能连的电脑')}
       </button>
       <div className="ph pair-ph">
         <div>
-          <h1>连一台新电脑</h1>
+          <h1>{t('连一台新电脑')}</h1>
         </div>
       </div>
     </>
@@ -837,13 +844,13 @@ function PairFormStage({
         {header}
         <PairTopoBar
           myComputer={derived.myComputer}
-          targetLabel="对方电脑"
+          targetLabel={t('对方电脑')}
           targetSub={derived.targetEndpoint}
-          statusText="✓ SSH 已就绪"
+          statusText={t('✓ SSH 已就绪')}
           statusCls="ok"
           extraButton={
             <button type="button" className="btn sm ghost" onClick={onShowCommand}>
-              看命令
+              {t('看命令')}
             </button>
           }
         />
@@ -860,9 +867,9 @@ function PairFormStage({
       {header}
       <PairTopoBar
         myComputer={derived.myComputer}
-        targetLabel={`对方电脑（${osTitle}）`}
-        targetSub={half.sub}
-        statusText={half.statusText}
+        targetLabel={lang === 'en' ? `Target Computer (${osTitle})` : `对方电脑（${osTitle}）`}
+        targetSub={t(half.sub)}
+        statusText={t(half.statusText)}
         statusCls={half.statusCls}
         className="half-only"
       />

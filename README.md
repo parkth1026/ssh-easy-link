@@ -21,7 +21,7 @@ Set up passwordless SSH between two computers without touching a terminal. Human
 
 | Managed Hosts & One-Click Connect | Guided Two-Machine Pairing |
 | --- | --- |
-| ![Hosts List UI](docs/assets/ui-hosts.png) | ![Pairing Workbench UI](docs/assets/ui-pair.png) |
+| ![Hosts List UI](docs/assets/ui-hosts-en.png) | ![Pairing Workbench UI](docs/assets/ui-pair-en.png) |
 
 ---
 

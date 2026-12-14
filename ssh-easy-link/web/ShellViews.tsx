@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { PILL_META } from './checks';
 import type { ApiClient } from './api';
+import { useI18n } from './i18n';
 import { TerminalSettings } from './TerminalSettings';
 import { Icon } from './icons';
 import { formatHostEndpoint } from './pairHelpers';
@@ -16,11 +17,12 @@ import type {
 } from './types';
 
 export function StatusPill({ status }: { status: HostDisplayStatus }) {
+  const { t } = useI18n();
   const [cls, text] = PILL_META[status];
   return (
     <span className={`pill ${cls}`}>
-      {status === 'checking' && <progress className="spin" aria-label="检查中" />}
-      {text}
+      {status === 'checking' && <progress className="spin" aria-label={t('检查中')} />}
+      {t(text)}
     </span>
   );
 }
@@ -198,6 +200,7 @@ export function Sidebar({
   onOpenDetail: (alias: string) => void;
   onOpenTerminal: (alias: string) => void;
 }) {
+  const { lang, setLang, t } = useI18n();
   const activeSection = resolveActiveSection(view.kind);
   const activeAlias = view.kind === 'detail' ? view.alias : null;
   const themeDisplay = resolveThemeDisplay(theme);
@@ -212,9 +215,9 @@ export function Sidebar({
         <b>
           <Icon name="link" />
         </b>
-        <span>SSH 简易连接</span>
+        <span>{t('SSH 简易连接')}</span>
       </div>
-      <nav className="nav" aria-label="主导航" inert={!connected}>
+      <nav className="nav" aria-label={t('主导航')} inert={!connected}>
         <a
           href="/"
           aria-current={activeSection === 'list' && activeAlias === null ? 'page' : undefined}
@@ -224,7 +227,7 @@ export function Sidebar({
           }}
         >
           <Icon name="out" />
-          我能连的电脑
+          {t('我能连的电脑')}
           {connected && <span className="count">{hostCount}</span>}
         </a>
         {connected && (
@@ -247,7 +250,7 @@ export function Sidebar({
           }}
         >
           <Icon name="in" />
-          别人连我
+          {t('别人连我')}
         </a>
         <a
           href="/"
@@ -258,44 +261,60 @@ export function Sidebar({
           }}
         >
           <Icon name="archive" />
-          备份与恢复
+          {t('备份与恢复')}
         </a>
       </nav>
       <div className="side-foot">
         {showIdentity && (
           <div className="me" title={identitySummary.title}>
-            <b>这台电脑：{identitySummary.computer}</b>
+            <b>{lang === 'en' ? `This PC: ${identitySummary.computer}` : `这台电脑：${identitySummary.computer}`}</b>
             {identitySummary.line}
           </div>
         )}
         {connected && <TerminalSettings key={restoreRevision} api={apiClient} notify={onNotify} />}
-        <div className="theme-seg" role="group" aria-label="外观主题">
+        <div className="theme-seg" role="group" aria-label={t('外观主题')}>
           <button
             type="button"
             aria-pressed={theme === ''}
-            title="外观：自动"
+            title={t('外观：自动')}
             onClick={() => onThemeChange('')}
           >
             <Icon name="laptop" />
-            自动
+            {t('自动')}
           </button>
           <button
             type="button"
             aria-pressed={theme === 'light'}
-            title="外观：浅色"
+            title={t('外观：浅色')}
             onClick={() => onThemeChange('light')}
           >
             <Icon name="sun" />
-            浅色
+            {t('浅色')}
           </button>
           <button
             type="button"
             aria-pressed={theme === 'dark'}
-            title="外观：深色"
+            title={t('外观：深色')}
             onClick={() => onThemeChange('dark')}
           >
             <Icon name="moon" />
-            深色
+            {t('深色')}
+          </button>
+        </div>
+        <div className="theme-seg" role="group" aria-label={t('语言')}>
+          <button
+            type="button"
+            aria-pressed={lang === 'zh'}
+            onClick={() => setLang('zh')}
+          >
+            中文
+          </button>
+          <button
+            type="button"
+            aria-pressed={lang === 'en'}
+            onClick={() => setLang('en')}
+          >
+            EN
           </button>
         </div>
         <button

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { ApiClient } from './api';
+import { useI18n } from './i18n';
 import { Icon } from './icons';
 import { formatBusyClipboardMessage, formatHostEndpoint } from './pairHelpers';
 import type { PairProbeMode } from './PairRemoteCard';
@@ -22,6 +23,7 @@ export function PairTopoBar({
   className?: string;
   extraButton?: ReactNode;
 }) {
+  const { t } = useI18n();
   const stroke =
     statusCls === 'ok'
       ? 'var(--ok)'
@@ -38,12 +40,12 @@ export function PairTopoBar({
           <Icon name="laptop" />
         </span>
         <div>
-          <b>这台电脑（我）</b>
+          <b>{t('这台电脑（我）')}</b>
           <small>{myComputer}</small>
         </div>
       </div>
       <div className={`topo-mid ${statusCls}`}>
-        <span>{statusText}</span>
+        <span>{t(statusText)}</span>
         <svg viewBox="0 0 120 14" aria-hidden="true">
           <line
             x1="2"
@@ -78,16 +80,17 @@ export function PairBridge({
   mode: PairProbeMode;
   backLabel?: string;
 }) {
+  const { t } = useI18n();
   const arrowTone =
     mode === 'waiting' ? ' wait' : mode === 'no_port' ? ' bad' : mode === 'ready' ? ' ok' : '';
   const arrowLabel =
     mode === 'waiting'
-      ? '检测中'
+      ? t('检测中')
       : mode === 'no_port'
-        ? '未连通'
+        ? t('未连通')
         : mode === 'ready'
-          ? '已就绪'
-          : '连过去';
+          ? t('已就绪')
+          : t('连过去');
 
   return (
     <div className="bridge" aria-hidden="true">
@@ -99,7 +102,7 @@ export function PairBridge({
         </svg>
       </div>
       <div className="bridge-back">
-        <span>{backLabel}</span>
+        <span>{t(backLabel)}</span>
         <svg viewBox="0 0 64 16">
           <path d="M62 8 L14 8" />
           <polygon points="16,3 4,8 16,13" />
