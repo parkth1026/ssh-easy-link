@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, Guardrails & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ssh-easy-link/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ssh-easy-link/go.mod
+          cache-dependency-path: ssh-easy-link/go.sum
+
+      - name: Install frontend dependencies
+        run: npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build single-file binaries
+        run: node ssh-easy-link/scripts/build.mjs --all
+
+      - name: Run static guardrails, typecheck & go vet
+        run: npm --prefix ssh-easy-link run guardrails
+
+      - name: Run Go unit tests
+        run: npm --prefix ssh-easy-link run test:go
+
+      - name: Run fast black-box suite (Windows)
+        if: runner.os == 'Windows'
+        run: npm --prefix ssh-easy-link run test:fast

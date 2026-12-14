@@ -51,7 +51,7 @@ const URL_LINE = /^http:\/\/127\.0\.0\.1:\d+\/#t=[A-Za-z0-9_-]+$/;
 const row = (Stage, State, Detail) => ({ Stage, State, Detail });
 const report = (action, executed, rows, meta = {}) => ({
   SchemaVersion: 2,
-  Version: '3.0.0',
+  Version: '0.3.0',
   Role: 'connect',
   Action: action,
   Machine: 'DEMO-PC',

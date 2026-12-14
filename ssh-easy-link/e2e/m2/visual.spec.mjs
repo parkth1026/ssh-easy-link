@@ -8,7 +8,7 @@ const card = (page, alias) => page.locator('.hcard').filter({
 const quickButton = page => name(page, '全部测试');
 const row = (Stage, State, Detail) => ({Stage, State, Detail});
 const report = (action, executed, rows, meta = {}) => ({
-  SchemaVersion:2, Version:'3.0.0', Role:'connect', Action:action,
+  SchemaVersion:2, Version:'0.3.0', Role:'connect', Action:action,
   Machine:'DEMO-PC', User:'xiaoming', Time:'2026-12-09T14:02:11+08:00',
   Executed:executed, Success:!rows.some(r => r.State === 'FAIL'), Rows:rows, Meta:meta,
 });

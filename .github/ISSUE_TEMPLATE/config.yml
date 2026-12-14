@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 报告安全漏洞（私密通道）
+    url: https://github.com/parkth1026/ssh-easy-link/security/advisories/new
+    about: 涉及密码、密钥、提权或防火墙的安全问题请勿发公开 Issue

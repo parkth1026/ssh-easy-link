@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.3.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    name: Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ssh-easy-link/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ssh-easy-link/go.mod
+          cache-dependency-path: ssh-easy-link/go.sum
+
+      - name: Install frontend dependencies
+        run: npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build three-platform binaries
+        run: node ssh-easy-link/scripts/build.mjs --all
+
+      - name: Run guardrails and Go tests
+        run: |
+          npm --prefix ssh-easy-link run guardrails
+          npm --prefix ssh-easy-link run test:go
+
+      - name: Generate SHA256SUMS
+        working-directory: ssh-easy-link/dist
+        shell: bash
+        run: |
+          sha256sum \
+            ssh-easy-link.exe \
+            ssh-easy-link-linux-x64 \
+            ssh-easy-link-darwin-arm64 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ssh-easy-link/dist/ssh-easy-link.exe
+            ssh-easy-link/dist/ssh-easy-link-linux-x64
+            ssh-easy-link/dist/ssh-easy-link-darwin-arm64
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber \
+              ssh-easy-link/dist/ssh-easy-link.exe \
+              ssh-easy-link/dist/ssh-easy-link-linux-x64 \
+              ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
+              ssh-easy-link/dist/SHA256SUMS.txt
+          else
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --generate-notes \
+              ssh-easy-link/dist/ssh-easy-link.exe \
+              ssh-easy-link/dist/ssh-easy-link-linux-x64 \
+              ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
+              ssh-easy-link/dist/SHA256SUMS.txt
+          fi

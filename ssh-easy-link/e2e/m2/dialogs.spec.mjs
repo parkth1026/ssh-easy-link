@@ -2,7 +2,7 @@ import { test, expect, HOSTS, ALIASES, QUICK } from './fixtures.mjs';
 
 const report = (action, executed, rows) => ({
   SchemaVersion: 2,
-  Version: '3.0.0',
+  Version: '0.3.0',
   Role: 'connect',
   Action: action,
   Machine: 'DESKTOP-HOME',

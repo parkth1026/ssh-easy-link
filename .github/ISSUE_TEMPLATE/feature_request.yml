@@ -1,0 +1,23 @@
+name: Feature Request
+description: 提出新功能建议或交互改进
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 描述你在使用 SSH 配对或管理时遇到的痛点
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 你希望网页界面或 `--json` CLI 如何支持该能力
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案或补充上下文
+      description: 可选

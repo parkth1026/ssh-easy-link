@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"ssh-easy-link/internal/engine"
 )
 
 var procReadConsoleOutputCharacterW = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReadConsoleOutputCharacterW")
@@ -67,8 +69,9 @@ func TestAttachConsoleWritesToParentConsole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read console capture: %v", err)
 	}
-	if !strings.Contains(string(got), "ssh-easy-link 3.") {
-		t.Fatalf("interactive console screen buffer missed --version output; got %q", strings.TrimSpace(string(got)))
+	want := engine.Product + " " + engine.Version
+	if !strings.Contains(string(got), want) {
+		t.Fatalf("interactive console screen buffer missed --version output %q; got %q", want, strings.TrimSpace(string(got)))
 	}
 }
 

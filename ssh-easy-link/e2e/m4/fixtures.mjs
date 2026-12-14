@@ -100,7 +100,7 @@ export const row = (Stage, State, Detail, Remedy) => ({
 
 export const report = (action, executed, rows, meta = {}, extra = {}) => ({
   SchemaVersion: 2,
-  Version: '3.0.0',
+  Version: '0.3.0',
   Role: action === 'restore' ? 'restore' : 'accept',
   Action: action,
   Machine: 'DEMO-PC',

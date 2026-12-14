@@ -10,7 +10,7 @@ const row = (Stage, State, Detail, Remedy) => ({
   Stage, State, Detail, ...(Remedy ? { Remedy } : {}),
 });
 const report = (alias, Rows) => ({
-  SchemaVersion: 2, Version: '3.0.0', Role: 'connect', Action: 'test',
+  SchemaVersion: 2, Version: '0.3.0', Role: 'connect', Action: 'test',
   Machine: 'DESKTOP-HOME', User: 'xiaoming', Time: '2026-12-09T14:02:11.000+08:00',
   Executed: true, Success: Rows.every(r => r.State !== 'FAIL'), Rows, Meta: { Alias: alias },
 });

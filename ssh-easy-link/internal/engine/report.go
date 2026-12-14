@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	Version = "3.0.0"
+	Version = "0.3.0"
 	Product = "ssh-easy-link"
 )
 

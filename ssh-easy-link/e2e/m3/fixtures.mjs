@@ -58,7 +58,7 @@ export const row = (Stage, State, Detail, Remedy) => ({
 
 export const report = (action, executed, rows, meta = {}) => ({
   SchemaVersion: 2,
-  Version: '3.0.0',
+  Version: '0.3.0',
   Role: 'connect',
   Action: action,
   Executed: executed,

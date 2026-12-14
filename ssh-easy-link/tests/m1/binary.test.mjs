@@ -18,10 +18,11 @@ test('PE 可选头 Subsystem = 2（GUI）', () => {
   expect(bytes.readUInt16LE(pe + 24 + 68)).toBe(2);
 });
 
-test('--version 输出 3.x', () => {
+test('--version 与 package.json 版本一致', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   const r = run(['--version'], { exe: EXE });
   expect(r.code).toBe(0);
-  expect(r.stdout.trim()).toMatch(/^ssh-easy-link 3\.\d+\.\d+$/);
+  expect(r.stdout.trim()).toBe(`ssh-easy-link ${pkg.version}`);
 });
 
 test('--help：打印用法，退出码 0', () => {
