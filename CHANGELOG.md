@@ -7,7 +7,7 @@
 首个跨平台 Go 单文件公开版本。
 
 ### Added
-- **跨平台单文件程序**：内嵌 React/Vite 本地网页界面与 `--json` CLI（`SchemaVersion=2`），提供 Windows x64、Linux x64 与 macOS arm64 三个零依赖可执行文件。
+- **跨平台单文件程序**：内嵌 React/Vite 本地网页界面与 `--json` CLI（`SchemaVersion=2`），提供 Windows x64、Linux x64/arm64 与 macOS arm64 四个零依赖可执行文件。
 - **发起端（`connect`）完整管理**：支持免密配对（`link`）、主机列表与并发探活（`list --check`）、6 项连通验证（`test`）、改名（`rename`）、修改地址/端口/账号（`edit`）、重信主机指纹（`retrust`）、免密修复（`repair`）、删除与远端吊销（`remove`）、接管手写配置（`adopt`）。
 - **被连接端（`accept`）本机管理**：支持本机状态查询（`status`）、启用/停止 `sshd`（`serve` / `stop`）、开机自启（`autostart`）、密码登录开关与零钥匙防锁死（`password-login`）、防火墙来源收窄（`firewall`）、端口修改（`port`）与授权公钥管理（`setup` / `revoke`）。
 - **v2 备份与恢复**：每次变更前自动写入原文件字节、权限/DACL 与 SHA256 备份，支持一键恢复（`backups` / `restore`）。

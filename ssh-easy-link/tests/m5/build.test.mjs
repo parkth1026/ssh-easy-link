@@ -7,6 +7,7 @@ import { PACKAGE } from '../m1/helpers.mjs';
 import { dist as DIST, runID } from '../../scripts/dist.mjs';
 const WIN_BIN = path.join(DIST, 'ssh-easy-link.exe');
 const LINUX_BIN = path.join(DIST, 'ssh-easy-link-linux-x64');
+const LINUX_ARM64_BIN = path.join(DIST, 'ssh-easy-link-linux-arm64');
 const MAC_BIN = path.join(DIST, 'ssh-easy-link-darwin-arm64');
 
 function ensureAllBuilt() {
@@ -49,6 +50,21 @@ test('AC-001 Linux 产物为 64 位小端 ELF x86-64 单文件并内嵌网页资
   expect([2, 3].includes(eType)).toBe(true);
   const eMachine = bytes.readUInt16LE(18);
   expect(eMachine).toBe(0x3e);
+  expect(bytes.includes(Buffer.from('<!doctype html>', 'utf8')) || bytes.includes(Buffer.from('<!DOCTYPE html>', 'utf8'))).toBe(true);
+});
+
+test('AC-001 Linux arm64 产物为 64 位小端 ELF aarch64 单文件并内嵌网页资源', () => {
+  ensureAllBuilt();
+  const bytes = fs.readFileSync(LINUX_ARM64_BIN);
+  expect(bytes.length).toBeGreaterThan(2 * 1024 * 1024);
+  expect(bytes[0]).toBe(0x7f);
+  expect(bytes.toString('latin1', 1, 4)).toBe('ELF');
+  expect(bytes[4]).toBe(2);
+  expect(bytes[5]).toBe(1);
+  const eType = bytes.readUInt16LE(16);
+  expect([2, 3].includes(eType)).toBe(true);
+  const eMachine = bytes.readUInt16LE(18);
+  expect(eMachine).toBe(0xb7);
   expect(bytes.includes(Buffer.from('<!doctype html>', 'utf8')) || bytes.includes(Buffer.from('<!DOCTYPE html>', 'utf8'))).toBe(true);
 });
 

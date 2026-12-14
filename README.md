@@ -11,6 +11,12 @@
 - **发起端（`connect`）**：生成并保管私钥，管理 `~/.ssh/config` 与 `known_hosts`，一键配对、探活、测试、改名、修改、重信指纹、修复、接管手写配置与恢复备份。
 - **被连接端（`accept`）**：一键启用或管理本机 `sshd` 服务、开机自启、密码登录开关、防火墙来源限制、监听端口与授权公钥。
 
+## 界面预览
+
+| 我能连的电脑（主列表与一键连接） | 连一台新电脑（双端引导配对） |
+| --- | --- |
+| ![主列表界面](docs/assets/ui-hosts.png) | ![配对工作台](docs/assets/ui-pair.png) |
+
 ---
 
 ## 核心特性
@@ -28,7 +34,7 @@
 | 平台 | 单文件产物 | 发起端（`connect`） | 被连接端（`accept`） | 数据与备份目录 |
 | --- | --- | --- | --- | --- |
 | Windows x64 | `ssh-easy-link.exe` | 完整支持（GUI 双击无黑窗，终端完整输出） | 完整支持（管理 `sshd`、防火墙与 DACL，按需 UAC 提权） | `%LOCALAPPDATA%\WindowsSshLink` |
-| Linux x64 | `ssh-easy-link-linux-x64` | 完整支持 | 完整支持（管理 `systemd`、`ufw`/`firewalld` 与权限，按需 `pkexec`/`sudo` 提权） | `$XDG_DATA_HOME/ssh-easy-link`（默认 `~/.local/share/ssh-easy-link`） |
+| Linux x64 / arm64 | `ssh-easy-link-linux-x64`、`ssh-easy-link-linux-arm64` | 完整支持 | 完整支持（管理 `systemd`、`ufw`/`firewalld` 与权限，按需 `pkexec`/`sudo` 提权） | `$XDG_DATA_HOME/ssh-easy-link`（默认 `~/.local/share/ssh-easy-link`） |
 | macOS arm64 | `ssh-easy-link-darwin-arm64` | 完整支持 | 只读状态检测 + 系统设置引导（不修改 macOS 远程登录设置） | `~/Library/Application Support/ssh-easy-link` |
 
 **系统前提**：发起端与被连接端需安装系统自带 OpenSSH（Windows 10/11、主流 Linux 发行版与 macOS 均已内置或支持一键启用）。
@@ -42,9 +48,9 @@
 前往 [GitHub Releases](https://github.com/parkth1026/ssh-easy-link/releases/latest) 下载对应平台的单文件程序：
 
 - **Windows x64**：下载 `ssh-easy-link.exe`，直接双击打开本地网页；或在终端执行 `.\ssh-easy-link.exe --help`。
-- **Linux x64**：
+- **Linux x64 / arm64**：
   ```bash
-  chmod +x ssh-easy-link-linux-x64
+  chmod +x ssh-easy-link-linux-x64   # ARM64 使用 ssh-easy-link-linux-arm64
   ./ssh-easy-link-linux-x64
   ```
 - **macOS arm64**：

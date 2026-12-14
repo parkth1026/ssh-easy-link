@@ -155,6 +155,7 @@ try {
     fs.rmSync(path.join(DIST, 'ssh-easy-link-linux-amd64'), { force: true });
     targets.push(
       ['linux', 'amd64', path.join(DIST, 'ssh-easy-link-linux-x64'), '-s -w', ''],
+      ['linux', 'arm64', path.join(DIST, 'ssh-easy-link-linux-arm64'), '-s -w', ''],
       ['darwin', 'arm64', path.join(DIST, 'ssh-easy-link-darwin-arm64'), '-s -w', ''],
     );
   }

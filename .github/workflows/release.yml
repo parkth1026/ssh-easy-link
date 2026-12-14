@@ -67,6 +67,7 @@ jobs:
           sha256sum \
             ssh-easy-link.exe \
             ssh-easy-link-linux-x64 \
+            ssh-easy-link-linux-arm64 \
             ssh-easy-link-darwin-arm64 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -76,6 +77,7 @@ jobs:
           subject-path: |
             ssh-easy-link/dist/ssh-easy-link.exe
             ssh-easy-link/dist/ssh-easy-link-linux-x64
+            ssh-easy-link/dist/ssh-easy-link-linux-arm64
             ssh-easy-link/dist/ssh-easy-link-darwin-arm64
 
       - name: Publish GitHub Release
@@ -88,6 +90,7 @@ jobs:
             gh release upload "$TAG" --clobber \
               ssh-easy-link/dist/ssh-easy-link.exe \
               ssh-easy-link/dist/ssh-easy-link-linux-x64 \
+              ssh-easy-link/dist/ssh-easy-link-linux-arm64 \
               ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
               ssh-easy-link/dist/SHA256SUMS.txt
           else
@@ -96,6 +99,7 @@ jobs:
               --generate-notes \
               ssh-easy-link/dist/ssh-easy-link.exe \
               ssh-easy-link/dist/ssh-easy-link-linux-x64 \
+              ssh-easy-link/dist/ssh-easy-link-linux-arm64 \
               ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
               ssh-easy-link/dist/SHA256SUMS.txt
           fi
