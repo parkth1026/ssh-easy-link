@@ -1,16 +1,30 @@
 # AGENTS.md
 
-`ssh-easy-link`：跨平台 Go 单文件程序，本地网页界面给普通用户，`--json` CLI 给 AI，共用同一引擎。主代码在 `ssh-easy-link/`。
+`ssh-easy-link` is a cross-platform single-binary Go program. Humans use the local loopback web UI; agents use the `--json` CLI. Both share one engine. Primary code lives under `ssh-easy-link/`.
 
-## 硬红线
+## Hard constraints
 
-- **公开仓库脱敏**：代码、提交、Issue、测试与日志禁止出现真实 IP、账号、主机名、内网域后缀或邮箱；示例地址用 `192.0.2.10` 等 RFC 5737 地址。
-- **密码零落盘**：绝不代输密码，不把密码写入文件、参数或日志；测本机 `sshd` 认证只用不存在的探测账号（如 `sel_nonexistent_probe_user`）。
-- **依赖锁死**：Go 仅限标准库与 `golang.org/x/sys`，前端依赖精确锁版；引入新依赖前先确认。
+- **Public-repo redaction**: Code, commits, issues, tests, and logs must not contain real IPs, accounts, hostnames, private-domain suffixes, or email addresses. Use RFC 5737 documentation addresses (e.g. `192.0.2.10`) in examples.
+- **No password persistence**: Never enter passwords on the user's behalf. Never write passwords into files, argv, or logs. Local `sshd` auth probes must use a non-existent probe account (e.g. `sel_nonexistent_probe_user`).
+- **Dependency lock**: Go may use only the standard library and `golang.org/x/sys`. Frontend dependencies are pinned to exact versions. Confirm before adding any new dependency.
 
-## 常用入口与按需文档
+## Entry points and on-demand docs
 
-- 任务统一通过 `./run`（Windows 用 `.\run.cmd`）发现与执行：日常快测 `test.fast`，护栏与编译检查 `gate`，提交前 `gate.precommit`。
-- CLI 命令与报告契约：`ssh-easy-link/SKILL.md`
-- 引擎与系统边界不变量：`docs/agents/engine-invariants.md`
-- 编码规范：`CODING_STANDARDS.md`
+- Discover and run tasks through `./run` (Windows: `.\run.cmd`): fast smoke `test.fast`, compile/guardrails `gate`, pre-commit `gate.precommit`.
+- CLI command and report contract: `ssh-easy-link/SKILL.md`
+- Engine and system-boundary invariants: `docs/agents/engine-invariants.md`
+- Coding standards: `CODING_STANDARDS.md`
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `parkth1026/ssh-easy-link` (via `gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five roles mapped 1:1 (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
