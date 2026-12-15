@@ -36,7 +36,8 @@ async function main() {
     else throw new Error(`Unknown or incomplete argument: ${args[i]}`);
   }
   const pkg = JSON.parse(await readFile(path.join(root, 'ssh-easy-link/package.json'), 'utf8'));
-  tag ??= `v${pkg.version}`;
+  tag ??= `skill-v${pkg.version}`;
+  if (tag.startsWith('v')) throw new Error('Tags starting with v are reserved for source releases. Use skill-v<version>.');
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(tag) || tag.includes('..') || tag.endsWith('.lock')) throw new Error(`Invalid tag: ${tag}`);
 
   const buildArgs = ['ssh-easy-link/scripts/build.mjs', '--all', ...(!rebuild ? ['--if-needed'] : [])];

@@ -1,205 +1,91 @@
 # ssh-easy-link
 
-<p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
-</p>
+[English](README.md) · **简体中文**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/parkth1026/ssh-easy-link/actions/workflows/ci.yml/badge.svg)](https://github.com/parkth1026/ssh-easy-link/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/parkth1026/ssh-easy-link)](https://github.com/parkth1026/ssh-easy-link/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#支持平台与能力边界)
-[![Single Binary](https://img.shields.io/badge/Runtime-Single%20Binary%20(Go)-00ADD8.svg)](#安装方法)
+**为 AI 助手创建 SSH 免密连接。** 你在本地网页上配对两台电脑，给远程电脑取个名字，例如 `build-box`。以后直接告诉 AI 助手在哪台电脑上执行任务，无需把密码发给它。
 
-让不懂命令行的人也能把两台电脑用 SSH 免密连起来；AI 与自动化脚本通过 `--json` CLI 驱动同一套引擎。
+[下载](#下载) · [首次配对](#快速开始) · [AI 任务示例](#把任务交给-ai-助手) · [权限与撤销](#权限与撤销) · [常见问题](#常见问题)
 
-`ssh-easy-link` 是一个无外部运行时依赖的跨平台 Go 单文件程序，内嵌本地网页界面与结构化命令行接口。两台电脑只需运行同一个程序：
+![你把连接命名为 build-box。SSH Easy Link 安装公钥并验证免密登录。AI 助手用 ssh build-box df -h / 检查磁盘空间。](docs/assets/ssh-easy-link-overview.png)
 
-- **发起端（`connect`）**：生成并保管私钥，管理 `~/.ssh/config` 与 `known_hosts`，一键配对、探活、测试、改名、修改、重信指纹、修复、接管手写配置与恢复备份。
-- **被连接端（`accept`）**：一键启用或管理本机 `sshd` 服务、开机自启、密码登录开关、防火墙来源限制、监听端口与授权公钥。
+## 下载
 
-## 界面预览
+按**运行 AI 助手的电脑**选择版本。每个版本只有一个可执行文件，内含网页界面。
 
-| 我能连的电脑（主列表与一键连接） | 连一台新电脑（双端引导配对） |
-| --- | --- |
-| ![主列表界面](docs/assets/ui-hosts.png) | ![配对工作台](docs/assets/ui-pair.png) |
+**[Windows x64](https://github.com/parkth1026/ssh-easy-link/releases/latest/download/ssh-easy-link.exe)** · **[macOS Apple Silicon](https://github.com/parkth1026/ssh-easy-link/releases/latest/download/ssh-easy-link-darwin-arm64)** · **[Linux x64](https://github.com/parkth1026/ssh-easy-link/releases/latest/download/ssh-easy-link-linux-x64)** · **[Linux arm64](https://github.com/parkth1026/ssh-easy-link/releases/latest/download/ssh-easy-link-linux-arm64)**
 
----
+[版本说明](https://github.com/parkth1026/ssh-easy-link/releases/latest) · [SHA-256 校验值](https://github.com/parkth1026/ssh-easy-link/releases/latest/download/SHA256SUMS.txt) · [校验下载文件](docs/releases.md)
 
-## 核心特性
-
-- **单文件零依赖**：前端静态资源内嵌在约 9 MB 的 Go 可执行文件中，无需安装 Node.js、Python 或 .NET。
-- **本地网页界面**：无参数启动后仅监听 `127.0.0.1` 随机端口并自动打开浏览器，配对、管理、备份恢复全程可视化。
-- **AI 友好的 `--json` CLI**：统一 `SchemaVersion=2` 结构化输出，全部 19 个变更类动作默认采用**两段式计划执行**（先预览计划返回退出码 `2`，确认后加 `--apply` 执行）。
-- **默认安全**：密码零落盘、按需单次提权（不常驻管理员/root）、剪贴板防历史记录与云同步、零授权钥匙时拒绝关闭密码登录以防锁死。
-- **可恢复的 v2 备份**：每次执行配置改动前自动备份原文件字节、权限/DACL 与校验和，支持一键恢复。
-
----
-
-## 支持平台与能力边界
-
-| 平台 | 单文件产物 | 发起端（`connect`） | 被连接端（`accept`） | 数据与备份目录 |
-| --- | --- | --- | --- | --- |
-| Windows x64 | `ssh-easy-link.exe` | 完整支持（GUI 双击无黑窗，终端完整输出） | 完整支持（管理 `sshd`、防火墙与 DACL，按需 UAC 提权） | `%LOCALAPPDATA%\WindowsSshLink` |
-| Linux x64 / arm64 | `ssh-easy-link-linux-x64`、`ssh-easy-link-linux-arm64` | 完整支持 | 完整支持（管理 `systemd`、`ufw`/`firewalld` 与权限，按需 `pkexec`/`sudo` 提权） | `$XDG_DATA_HOME/ssh-easy-link`（默认 `~/.local/share/ssh-easy-link`） |
-| macOS arm64 | `ssh-easy-link-darwin-arm64` | 完整支持 | 只读状态检测 + 系统设置引导（不修改 macOS 远程登录设置） | `~/Library/Application Support/ssh-easy-link` |
-
-**系统前提**：发起端与被连接端需安装系统自带 OpenSSH（Windows 10/11、主流 Linux 发行版与 macOS 均已内置或支持一键启用）。
-
----
-
-## 安装方法
-
-### 方式一：下载预编译单文件（推荐）
-
-前往 [GitHub Releases](https://github.com/parkth1026/ssh-easy-link/releases/latest) 下载对应平台的单文件程序：
-
-- **Windows x64**：下载 `ssh-easy-link.exe`，直接双击打开本地网页；或在终端执行 `.\ssh-easy-link.exe --help`。
-- **Linux x64 / arm64**：
-  ```bash
-  chmod +x ssh-easy-link-linux-x64   # ARM64 使用 ssh-easy-link-linux-arm64
-  ./ssh-easy-link-linux-x64
-  ```
-- **macOS arm64**：
-  ```bash
-  chmod +x ssh-easy-link-darwin-arm64
-  ./ssh-easy-link-darwin-arm64
-  ```
-
-> 如需在任意目录直接调用，可将可执行文件重命名为 `ssh-easy-link`（Windows 为 `ssh-easy-link.exe`）并放入系统 `PATH` 目录。每次发布均附带 `SHA256SUMS.txt` 与 GitHub 构建溯源证明，可用于校验文件完整性。
-
-### 方式二：作为 AI Agent 技能安装
-
-仓库通过 `dist.skill` 维护精简的技能分发树（含 `LICENSE`、`SKILL.md`、真机检查清单与预编译单文件程序）。可直接阅读 [ssh-easy-link/SKILL.md](ssh-easy-link/SKILL.md) 接入支持 Agent Skills 规范的客户端，或基于版本标签打包本地技能树：
-
-```bash
-./run dist.skill
-```
-
-### 方式三：从源码构建
-
-构建环境要求：**Git**、**Go 1.27.4**、**Node.js 22.13+**（含 npm）。
-
-```powershell
-# Windows (PowerShell / CMD)
-git clone https://github.com/parkth1026/ssh-easy-link.git
-cd ssh-easy-link
-.\run.cmd setup
-.\run.cmd build.all
-```
-
-```bash
-# Linux / macOS
-git clone https://github.com/parkth1026/ssh-easy-link.git
-cd ssh-easy-link
-./run setup
-./run build.all
-```
-
-构建产物输出在 `ssh-easy-link/dist/` 目录下。仅构建 Windows 单文件可运行 `.\run.cmd build`。
-
----
-
-## 快速开始
-
-### 1. 网页界面（适合日常使用）
-
-1. 双击程序（或在终端无参数运行），自动在浏览器打开 `http://127.0.0.1:<随机端口>/#t=<一次性令牌>`。
-2. 在「连一台新电脑」页复制引导命令到被连接端运行，再回到本机输入对方地址与一次密码，程序会自动完成公钥部署、主机指纹信任、6 项免密复测，并关回被连接端临时开启的密码登录。
-3. 配对完成后，在主列表即可一键连接、测试连通性、改名、修改地址/端口或查看备份。
-
-**网页行为说明**：
-- **刷新与鉴权**：页面读取 `#t=` 令牌后会立即从地址栏清除；按 F5 刷新会重新加载主机列表并清空未保存表单，不会重复执行连接或配对操作。若看到「页面授权已失效」，重新双击程序使用新打开的标签页即可（手动复制地址栏网址到新标签页不会携带授权）。
-- **断连重试与空闲退出**：看到「无法连接本机服务」时页面会按 1 秒、2 秒、4 秒自动重试；关闭全部标签页满 60 秒且无运行中任务时，后台服务自动退出。
-- **单实例复用**：同一数据目录下再次启动程序，会直接打开已有实例页面而不重复起进程。
-- **选择本机终端（Windows）**：点击页面左下角「本机终端」，可保留自动选择（**PowerShell 7 → Windows PowerShell → Git Bash → CMD**）或指定程序，对当前用户全部连接生效。
-
-### 2. `--json` CLI（适合 AI 与自动化脚本）
-
-所有只读命令可直接执行；所有变更命令先不带 `--apply` 查看计划（退出码 `2`），确认后追加 `--apply` 执行：
-
-```bash
-# 列出本机 SSH 配置并并发探活（绝不弹密码）
-ssh-easy-link connect list --check --json
-
-# 预览配对计划（退出码 2，不改任何文件）
-ssh-easy-link connect link --host 192.0.2.10 --user alice --alias work-pc --json
-
-# 确认计划后执行配对（在交互终端输入一次密码）
-ssh-easy-link connect link --host 192.0.2.10 --user alice --alias work-pc --apply --json
-
-# 对已配对主机执行 6 项免密连通验证
-ssh-easy-link connect test --alias work-pc --json
-
-# 查看被连接端本机 sshd、防火墙与授权钥匙状态
-ssh-easy-link accept status --json
-
-# 查看可恢复的 v2 备份列表
-ssh-easy-link backups --json
-```
-
-完整 CLI 子命令、退出码、错误码与故障分流表见 [ssh-easy-link/SKILL.md](ssh-easy-link/SKILL.md)。
-
----
-
-## 安全与备份机制
-
-- **密码零落盘**：CLI 变更仅在用户交互终端向 OpenSSH 原生提示输入密码；网页配对通过本机回环一次性内存令牌驱动 `SSH_ASKPASS`（强制校验主机指纹），用后清零，不落盘、不进日志、不进命令行参数。
-- **剪贴板防护**：复制操作由后端执行，引导命令标记禁止进入剪贴板历史与云同步；连接命令由短命子进程写入并排除远程桌面延迟渲染监听，避免跨端剪贴板死锁。
-- **配置边界**：不覆盖手写 `~/.ssh/config` 条目（须显式执行 `adopt` 才纳入受管区块），保留原文件换行符与 UTF-8 无 BOM 编码。
-- **备份与恢复**：`restore` 仅恢复备份记录的配置文件与该次新建的防火墙规则，不卸载系统组件、不重建主机密钥、不改默认 Shell。
-
----
-
-## 开发与本地验证
-
-仓库提供统一的 `./run`（POSIX）与 `.\run.cmd`（Windows）任务入口，运行 `./run` 可列出全部动作，加 `-n` 仅预览命令。
-
-| 目录 | 说明 |
-| --- | --- |
-| `ssh-easy-link/` | 跨平台 Go 引擎、内嵌 React/Vite 前端、`--json` CLI 与测试套件 |
-| `scripts/` | 统一任务入口（`run.mjs`）、交付门禁与 `dist.skill` 打包脚本 |
-| `docs/` | 工程不变量、领域术语与界面素材 |
-| `spikes/` | 早期跨平台可行性实测记录 |
-
-```powershell
-# 1. 安装依赖与无头浏览器（首次检出）
-.\run.cmd setup
-npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
-
-# 2. 日常快测（Go 单元测试 + M1–M5 黑盒测试）
-.\run.cmd test.fast
-
-# 3. 工程护栏与交付入口检查
-.\run.cmd gate
-.\run.cmd gate.delivery
-
-# 4. 完整 Windows 发布验收（需本机 sshd 在 127.0.0.1:22 提供 Ed25519 主机密钥）
-.\run.cmd verify.release
-```
-
-更多说明见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [跨平台真机检查清单](ssh-easy-link/docs/real-machine-checklist.md)。
+Windows 用户双击 `ssh-easy-link.exe` 即可启动。如需切换语言，拉宽浏览器窗口，在左侧栏底部选择「中文」或「EN」。
 
 <details>
-<summary>历史 Issue 编号对照（原仓库迁移记录）</summary>
+<summary>Linux 和 macOS 启动命令</summary>
 
-历史提交中的旧编号来自原仓库 `parking-agents`，GitHub 会自动重定向至本仓库对应编号：
+在下载目录中，只运行对应平台的两行命令。
 
-| 原仓库 | 本仓库 |
-| --- | --- |
-| #199（地图） | #6 |
-| #200 | #1 |
-| #201 | #2 |
-| #202 | #3 |
-| #203 | #4 |
-| #204 | #5 |
+```bash
+# Linux x64
+chmod +x ssh-easy-link-linux-x64
+./ssh-easy-link-linux-x64
+
+# Linux arm64
+chmod +x ssh-easy-link-linux-arm64
+./ssh-easy-link-linux-arm64
+
+# macOS Apple Silicon
+chmod +x ssh-easy-link-darwin-arm64
+./ssh-easy-link-darwin-arm64
+```
 
 </details>
 
----
+## 快速开始
 
-## 相关文档与许可证
+本机需要 OpenSSH 客户端，并且能访问远程电脑的 SSH 服务。请使用你有权登录的远程账号。
 
-- 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
-- 安全策略与漏洞上报：[SECURITY.md](SECURITY.md)
-- 开源协议：[MIT License](LICENSE)
+1. 在运行 AI 助手的电脑上打开本地网页，选择「连一台新电脑」。
+2. 如果远程电脑还没开启 SSH，按页面提示操作。在远程 Windows 或 Linux 电脑上运行引导命令。macOS 用户在「系统设置」中开启「远程登录」。
+3. 在本地表单填写远程地址和账号。点击「改名」，输入 `build-box`。通过可信渠道核对主机指纹后，亲自输入一次远程密码，开始配对。
+4. 等待页面显示「免密码登录通过」，并核对远程账号。看到 `ssh build-box` 后即可关闭网页。
+
+## 把任务交给 AI 助手
+
+以下示例适用于已配对的 Linux 电脑 `build-box`。可以直接复制给 AI 助手。
+
+> 通过 SSH 检查 build-box 根分区的磁盘空间。告诉我剩余空间和使用率，不做任何修改。
+
+> 检查 build-box 有没有安装 Git 和 Python。列出版本，不安装任何软件。
+
+> 用已有的两个 SSH 别名，对比 build-box 和 test-box 各自已经连续运行了多久。只读检查。
+
+第一项任务可以用 `ssh build-box df -h /` 完成。最后一项还需要配对第二台电脑，名为 `test-box`。
+
+**使用已有别名无需另装技能。** AI 助手需要有权运行 OpenSSH，并能使用配对时的本机配置和密钥。如果还要让 AI 助手管理连接，请看[命令行与技能指南](ssh-easy-link/SKILL.md)。
+
+## 工作原理
+
+程序把公钥安装到远程电脑，在本机的 `known_hosts` 记录主机指纹，将别名写入 `~/.ssh/config`。随后依次检查 SSH 配置、网络、主机指纹、公钥登录、远程账号和电脑名。后续登录由 OpenSSH 完成。
+
+## 权限与撤销
+
+- 网页配对时，只在本地表单输入密码。程序不保存密码。私钥留在本机。
+- 远程账号决定 AI 助手能做什么。建议使用专用账号，只授予任务所需权限。提示词里的「只读」无法限制账号权限。
+- 撤销前，先确认其他登录方式可用。然后在远程电脑上核对并撤销对应公钥，检查结果。仅删除本地别名会保留远程授权。详见[密钥与备份管理](docs/usage.zh-CN.md)。
+
+## 常见问题
+
+**两台电脑可以在不同网络吗？** 可以，前提是本机能访问远程 SSH 端口。本工具不创建跨网隧道。
+
+**我能连接，为什么 AI 助手连不上？** 检查 AI 助手使用的账号和运行环境。容器、云端环境或其他系统账号可能无法读取相同的 SSH 配置，网络权限也可能不同。请勿在对话中粘贴凭据。
+
+**两台电脑都要运行程序吗？** 本地网页会引导你设置远程电脑。如果远程 SSH 已可用，可以直接填地址。你也可以在 Windows 或 Linux 远程电脑上运行程序，管理 SSH 服务和公钥。
+
+**主机指纹变了怎么办？** 暂停连接。通过独立渠道核实新指纹后再更新信任。详见[平台支持与故障排查](docs/usage.zh-CN.md)。
+
+## 文档与反馈
+
+[命令行与技能](ssh-easy-link/SKILL.md) · [构建与测试](CONTRIBUTING.md) · [路线图](ROADMAP.md) · [更新日志](CHANGELOG.md) · [持续集成](https://github.com/parkth1026/ssh-easy-link/actions/workflows/ci.yml) · [MIT 许可证](LICENSE)
+
+[报告缺陷](https://github.com/parkth1026/ssh-easy-link/issues/new?template=bug_report.yml) · [提出建议](https://github.com/parkth1026/ssh-easy-link/issues/new?template=feature_request.yml) · [私密报告漏洞](https://github.com/parkth1026/ssh-easy-link/security/advisories/new) · [安全策略](SECURITY.md)
+
+公开日志和截图前，请先移除真实地址、账号、主机名、密钥和会话令牌。

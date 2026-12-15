@@ -122,6 +122,6 @@ run = ["node", "scripts/run/delivery.mjs"]
 [[actions]]
 id = "dist.skill"
 name = "打包三平台技能分发树与版本标签"
-desc = "根据 ssh-easy-link/package.json 的版本为 --tag 默认生成 v<version> 标签，在 dist 构建三平台单文件程序，并用 Git 对象 plumbing 创建只含许可证、技能说明、真机检查清单和三个程序的发布树。提交对象更新到 refs/heads/skill-release，版本标签 refs/tags/v<version> 指向该发布提交；已有相同树时复用对象。直呼脚本可用 --tag <tag> 指定标签、--rebuild 强制重建程序、--force-tag 替换指向不同树的同名标签。不会切换分支、修改工作树、签名或推送。"
+desc = "根据 ssh-easy-link/package.json 的版本为 --tag 默认生成 skill-v<version> 标签，在 dist 构建三平台单文件程序，并用 Git 对象 plumbing 创建只含许可证、技能说明、真机检查清单和三个程序的发布树。提交对象更新到 refs/heads/skill-release，版本标签 refs/tags/skill-v<version> 指向该发布提交；已有相同树时复用对象。直呼脚本可用 --tag <tag> 指定标签、--rebuild 强制重建程序、--force-tag 替换指向不同树的同名技能标签。以 v 开头的标签保留给源码发布。不会切换分支、修改工作树、签名或推送。"
 kind = "task"
 run = ["node", "scripts/run/dist-skill.mjs"]

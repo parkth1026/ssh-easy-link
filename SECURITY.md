@@ -19,10 +19,14 @@ Do **not** open a public GitHub Issue for undisclosed security vulnerabilities.
 
 请勿通过公开 GitHub Issue 提交未披露的安全漏洞。
 
-Please report privately via **Security -> Advisories -> Report a vulnerability** on this repository and include:
+[Report a vulnerability privately / 私密报告漏洞](https://github.com/parkth1026/ssh-easy-link/security/advisories/new)
+
+Please include the following information. 请提供以下信息。
 
 1. Platform and version (`ssh-easy-link --version`).
 2. Minimal reproduction steps (redact all real IPs, hostnames, usernames, and private keys).
 3. Expected security boundary and observed impact.
 
-We aim to acknowledge reports within 72 hours.
+Never include passwords, private keys, session URLs or unredacted logs. 请勿附上密码、私钥、会话链接或未脱敏的日志。
+
+We aim to acknowledge reports within 72 hours. 我们的目标是在 72 小时内确认收到报告。

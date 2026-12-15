@@ -5,11 +5,10 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag (e.g. v0.3.0)'
-        required: true
-        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -20,21 +19,19 @@ jobs:
   release:
     name: Build & Publish GitHub Release
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Resolve release tag
-        id: meta
+      - name: Require a version tag
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Run Release from a vMAJOR.MINOR.PATCH tag, never a branch."
+            exit 1
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -49,6 +46,11 @@ jobs:
           go-version-file: ssh-easy-link/go.mod
           cache-dependency-path: ssh-easy-link/go.sum
 
+      - name: Check the package version
+        run: |
+          version=$(node -p "require('./ssh-easy-link/package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+
       - name: Install frontend dependencies
         run: npm --prefix ssh-easy-link ci --ignore-scripts --no-audit --no-fund
 
@@ -60,10 +62,11 @@ jobs:
           npm --prefix ssh-easy-link run guardrails
           npm --prefix ssh-easy-link run test:go
 
-      - name: Generate SHA256SUMS
+      - name: Verify the executable version and generate SHA256SUMS
         working-directory: ssh-easy-link/dist
         shell: bash
         run: |
+          test "$(./ssh-easy-link-linux-x64 --version)" = "ssh-easy-link ${GITHUB_REF_NAME#v}"
           sha256sum \
             ssh-easy-link.exe \
             ssh-easy-link-linux-x64 \
@@ -80,26 +83,20 @@ jobs:
             ssh-easy-link/dist/ssh-easy-link-linux-arm64
             ssh-easy-link/dist/ssh-easy-link-darwin-arm64
 
-      - name: Publish GitHub Release
+      - name: Publish a new release from the verified tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
         shell: bash
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" --clobber \
-              ssh-easy-link/dist/ssh-easy-link.exe \
-              ssh-easy-link/dist/ssh-easy-link-linux-x64 \
-              ssh-easy-link/dist/ssh-easy-link-linux-arm64 \
-              ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
-              ssh-easy-link/dist/SHA256SUMS.txt
-          else
-            gh release create "$TAG" \
-              --title "$TAG" \
-              --generate-notes \
-              ssh-easy-link/dist/ssh-easy-link.exe \
-              ssh-easy-link/dist/ssh-easy-link-linux-x64 \
-              ssh-easy-link/dist/ssh-easy-link-linux-arm64 \
-              ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
-              ssh-easy-link/dist/SHA256SUMS.txt
+          git fetch --no-tags --depth=1 origin "$GITHUB_REF"
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::The remote tag moved during the build."
+            exit 1
           fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            ssh-easy-link/dist/ssh-easy-link.exe \
+            ssh-easy-link/dist/ssh-easy-link-linux-x64 \
+            ssh-easy-link/dist/ssh-easy-link-linux-arm64 \
+            ssh-easy-link/dist/ssh-easy-link-darwin-arm64 \
+            ssh-easy-link/dist/SHA256SUMS.txt

@@ -50,3 +50,23 @@ npm --prefix ssh-easy-link exec -- playwright install chromium --only-shell
 1. Fork the repository and create a branch from `main`.
 2. Run `.\run.cmd gate` and `.\run.cmd test.fast` locally.
 3. Open a Pull Request and complete the PR template with summary and verification evidence.
+
+## Releases and documentation / 发布与文档
+
+- [Download verification and release procedure / 校验与发布流程](docs/releases.md)
+- [Roadmap and feedback / 路线图与反馈](ROADMAP.md)
+- Keep [English](README.md) and [简体中文](README.zh-CN.md) aligned. Both readmes use the same English overview image. The [social preview](docs/assets/social-preview.png) is for repository settings only. 两种语言共用一张英文首图。分享封面仅用于仓库设置。
+
+<details>
+<summary>Historical issue mapping / 仓库迁移前后的问题编号</summary>
+
+| Archived number / 旧编号 | Current number / 当前编号 |
+| --- | --- |
+| #199 | #6 |
+| #200 | #1 |
+| #201 | #2 |
+| #202 | #3 |
+| #203 | #4 |
+| #204 | #5 |
+
+</details>
