@@ -17,13 +17,15 @@ func main() {
 		os.Exit(engine.RunClipboardWorker(os.Stdin))
 	}
 	attachConsole()
-	switch {
-	case len(args) == 0:
+	if len(args) == 0 {
 		os.Exit(web.Run(os.Stdout))
-	case len(args) == 1 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h"):
-		fmt.Println(engine.Help)
+	}
+	lang, cleanArgs, langErr := engine.ResolveCLILang(args)
+	switch {
+	case langErr == nil && len(cleanArgs) == 1 && (cleanArgs[0] == "--help" || cleanArgs[0] == "help" || cleanArgs[0] == "-h"):
+		fmt.Println(engine.HelpFor(lang))
 		os.Exit(0)
-	case len(args) == 1 && args[0] == "--version":
+	case langErr == nil && len(cleanArgs) == 1 && cleanArgs[0] == "--version":
 		fmt.Println(engine.Product + " " + engine.Version)
 		os.Exit(0)
 	default:

@@ -40,11 +40,12 @@ func uacCancelledResponse(role, action string) WebResponse {
 }
 
 func elevatedChildEnv(base []string) []string {
-	out := make([]string, 0, len(base)+2)
+	out := make([]string, 0, len(base)+3)
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
 		if strings.EqualFold(k, "SSH_EASY_LINK_FAKE_ADMIN") ||
 			strings.EqualFold(k, "SSH_EASY_LINK_FAKE_ELEVATE") ||
+			strings.EqualFold(k, LangEnv) ||
 			strings.EqualFold(k, ElevatedChildEnv) {
 			continue
 		}
@@ -53,6 +54,7 @@ func elevatedChildEnv(base []string) []string {
 	return append(out,
 		"SSH_EASY_LINK_FAKE_ADMIN=1",
 		"SSH_EASY_LINK_FAKE_ELEVATE=",
+		LangEnv+"=zh",
 		ElevatedChildEnv+"=1",
 	)
 }
@@ -82,9 +84,9 @@ func runWithElevatedReportFile(
 	defer os.RemoveAll(tempDir)
 
 	reportPath := filepath.Join(tempDir, "report.json")
-	fullArgs := make([]string, 0, len(args)+4)
+	fullArgs := make([]string, 0, len(args)+6)
 	fullArgs = append(fullArgs, args...)
-	fullArgs = append(fullArgs, "--apply", "--json", "--report-file", reportPath)
+	fullArgs = append(fullArgs, "--apply", "--json", "--report-file", reportPath, "--lang", "zh")
 
 	if useFakeHook && localSandboxDir() != "" {
 		if mode := strings.ToLower(strings.TrimSpace(os.Getenv("SSH_EASY_LINK_FAKE_ELEVATE"))); mode != "" {

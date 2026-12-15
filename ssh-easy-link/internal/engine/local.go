@@ -1683,7 +1683,30 @@ func WebRestoreBackup(ctx context.Context, id string, body map[string]any) WebRe
 	return runLocalMutatingCLI(ctx, args, "restore", "restore", true, needsAdmin)
 }
 
-func printLocalStatus(p LocalStatusPayload, out func(string)) {
+func printLocalStatus(lang Lang, p LocalStatusPayload, out func(string)) {
+	if lang == LangEN {
+		state := "stopped"
+		if p.Service.Running {
+			state = "running"
+		} else if !p.Service.Installed {
+			state = "not installed"
+		}
+		out(fmt.Sprintf("Platform: %s  Computer: %s  User: %s", p.Platform, p.Computer, p.User))
+		out(fmt.Sprintf("Service: %s  Port: %d  Password login: %t", state, p.Service.Port, p.PasswordLogin))
+		for _, ip := range p.IPs {
+			out(fmt.Sprintf("Address: %s (%s)", ip.Addr, ip.Label))
+		}
+		if len(p.Peers) == 0 {
+			out("Allowed sources: Any computer on the same network")
+		} else {
+			out("Allowed sources: " + strings.Join(p.Peers, ", "))
+		}
+		out(fmt.Sprintf("Authorized keys: %d", len(p.Keys)))
+		for _, k := range p.Keys {
+			out(fmt.Sprintf("  %s  %s  %s  %s", k.Comment, k.Fingerprint, k.Source, k.Added))
+		}
+		return
+	}
 	state := "未开启"
 	if p.Service.Running {
 		state = "运行中"

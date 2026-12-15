@@ -140,8 +140,12 @@ func webReportResponse(raw []byte) WebResponse {
 }
 
 func runCommandJSON(args []string) WebResponse {
+	full := args
+	if !slices.Contains(args, "--lang") {
+		full = append(slices.Clone(args), "--lang", "zh")
+	}
 	var out bytes.Buffer
-	RunCommand(args, &out)
+	RunCommand(full, &out)
 	return webReportResponse(out.Bytes())
 }
 
@@ -151,7 +155,7 @@ func WebGetHosts() WebResponse {
 
 func WebQuickCheck() WebResponse {
 	var out bytes.Buffer
-	RunCommand([]string{"connect", "list", "--check", "--json"}, &out)
+	RunCommand([]string{"connect", "list", "--check", "--json", "--lang", "zh"}, &out)
 	trimmed := bytes.TrimSpace(out.Bytes())
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &raw); err == nil {
