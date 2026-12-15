@@ -31,6 +31,8 @@ func remoteScript(k *PublicKey) string { return fillKey(addKeyTemplate, k) }
 // .ssh-link-bak copy.
 func revokeScript(k *PublicKey) string { return fillKey(revokeKeyTemplate, k) }
 
+func safeRevokeScript(k *PublicKey) string { return fillKey(safeRevokeKeyTemplate, k) }
+
 func encodePowerShell(script string) string {
 	units := utf16.Encode([]rune(script))
 	raw := make([]byte, 2*len(units))

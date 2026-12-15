@@ -773,17 +773,37 @@ func (e *Engine) revokeRemote(entry *HostEntry) {
 		warn(err.Error())
 		return
 	}
-	result, err := e.ssh(with(e.strictArgs(entry.Alias, "", 5), encodedCommand(revokeScript(pub))), 60*time.Second)
+	targetOS := strings.ToLower(strings.TrimSpace(deref(entry.OS)))
+	if cfgText, cfgErr := e.configText(); cfgErr == nil {
+		if s := parseConfig(cfgText).sectionManaging(entry.Alias); s != nil && s.block != nil {
+			targetOS = strings.ToLower(strings.TrimSpace(s.block.os))
+		}
+	}
+	args := e.strictArgs(entry.Alias, "", 5)
+	result, err := e.ssh(with(args, remoteSafeRevokeCommand(targetOS, pub)), 60*time.Second)
 	if err != nil {
 		warn(err.Error())
 		return
 	}
 	outcome, err := remoteResult(result.Stdout)
+	if targetOS == "" && result.ExitCode != 0 && result.ExitCode != 255 && err == nil && outcome.result == nil && !outcome.hasError {
+		result, err = e.ssh(with(args, remoteSafeRevokeCommand("linux", pub)), 60*time.Second)
+		if err != nil {
+			warn(err.Error())
+			return
+		}
+		outcome, err = remoteResult(result.Stdout)
+	}
 	if err != nil {
 		warn(err.Error())
 		return
 	}
 	if result.ExitCode == 0 && outcome.result != nil {
+		if field(outcome.result, "Blocked") == "NO_AUTHORIZED_KEYS" {
+			r.Add(stage, "WARN", "钥匙未收回：对方电脑已关闭密码登录且仅剩这一把授权钥匙，为避免锁死对方电脑已保留该公钥。", "如需彻底移除该钥匙，请先在对方电脑开启密码登录或添加其他授权钥匙。")
+			r.Meta.Set("remoteRevokeBlocked", "NO_AUTHORIZED_KEYS")
+			return
+		}
 		if truthy(outcome.result, "Removed") {
 			r.Add(stage, "PASS", "已从对方电脑删除 "+field(outcome.result, "Removed")+" 行本机公钥。", "")
 		} else {
