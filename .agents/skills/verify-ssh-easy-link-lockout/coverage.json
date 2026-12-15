@@ -1,0 +1,14 @@
+{
+  "syncCommit": "56ec8041aabeb456dbb066a0a79696e2946216d4",
+  "coveredFiles": [
+    "ssh-easy-link/internal/engine/local.go",
+    "ssh-easy-link/internal/engine/backup.go",
+    "ssh-easy-link/internal/engine/engine.go",
+    "ssh-easy-link/internal/engine/sshdconfig.go",
+    "ssh-easy-link/internal/engine/publickey.go",
+    "ssh-easy-link/internal/engine/platform.go",
+    "ssh-easy-link/internal/engine/platform_windows_adapter.go",
+    "ssh-easy-link/internal/engine/acl.go",
+    "ssh-easy-link/internal/engine/cli.go"
+  ]
+}
