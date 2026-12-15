@@ -9,6 +9,7 @@ import {
 import { ApiError, type ApiClient } from './api';
 import type { CheckItemRow } from './checks';
 import { ChecksList } from './HostDetailView';
+import { useI18n } from './i18n';
 import { Icon } from './icons';
 import { InboundDialog } from './InboundDialog';
 import type {
@@ -69,25 +70,26 @@ function InboundHeader({
   computer: string;
   showAdminHint: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className="ph">
       <div>
-        <h1>别人连我</h1>
+        <h1>{t('别人连我')}</h1>
         <div className="dir-chip">
           <span className="node target">
             <Icon name="server" />
-            别的电脑
+            {t('别的电脑')}
           </span>
           <span className="arr">──▶</span>
           <span className="node">
             <Icon name="laptop" />
-            {computer ? `这台电脑（${computer}）` : '这台电脑'}
+            {computer ? t(`这台电脑（${computer}）`) : t('这台电脑')}
           </span>
         </div>
       </div>
       {showAdminHint && (
         <div className="acts in-ph-hint">
-          <Icon name="shield" className="i shield-inline" /> 需管理员
+          <Icon name="shield" className="i shield-inline" /> {t('需管理员')}
         </div>
       )}
     </div>
@@ -111,11 +113,12 @@ function ConnectionCommandRow({
   onSelectIp: (addr: string) => void;
   onCopy: (cmd: string) => void;
 }) {
+  const { lang, t } = useI18n();
   const command = buildSshCommand(user, selectedIp, port);
   return (
     <div className="row">
       <div className="grow">
-        <div className="t">告诉对方这台电脑的信息</div>
+        <div className="t">{t('告诉对方这台电脑的信息')}</div>
         <div className="code in-code-top">
           <span>{command}</span>
           <button
@@ -124,20 +127,20 @@ function ConnectionCommandRow({
             onClick={() => onCopy(command)}
           >
             <Icon name={copied ? 'check' : 'copy'} />
-            {copied ? '已复制' : '复制'}
+            {copied ? t('已复制') : t('复制')}
           </button>
         </div>
         {ips.length > 0 && (
           <div className="ip-pick">
-            <small>本机地址：</small>
+            <small>{t('本机地址：')}</small>
             <select
-              aria-label="选择本机地址"
+              aria-label={t('选择本机地址')}
               value={selectedIp}
               onChange={event => onSelectIp(event.target.value)}
             >
               {ips.map(ip => (
                 <option key={ip.addr} value={ip.addr}>
-                  {`${ip.addr}（${ip.label}）`}
+                  {lang === 'en' ? `${ip.addr} (${t(ip.label)})` : `${ip.addr}（${ip.label}）`}
                 </option>
               ))}
             </select>
@@ -163,16 +166,17 @@ function MacInboundSection({
   onCopy: (cmd: string) => void;
   onOpenSystemSettings: () => void;
 }) {
+  const { t } = useI18n();
   const running = local.service.running;
   return (
     <>
       <div className="banner info">
         <Icon name="info" />
         <div>
-          <b>Mac 需在「系统设置」里开启远程登录</b>
+          <b>{t('Mac 需在「系统设置」里开启远程登录')}</b>
           <div className="acts">
             <button type="button" className="btn sm" onClick={onOpenSystemSettings}>
-              打开「系统设置 → 共享」
+              {t('打开「系统设置 → 共享」')}
             </button>
           </div>
         </div>
@@ -180,11 +184,11 @@ function MacInboundSection({
       <div className="card">
         <div className="row">
           <div className="grow">
-            <div className="t">远程登录</div>
-            <div className="d">打开后这里自动刷新。</div>
+            <div className="t">{t('远程登录')}</div>
+            <div className="d">{t('打开后这里自动刷新。')}</div>
           </div>
           <span className={`pill ${running ? 'ok' : 'idle'}`}>
-            {running ? '已开启' : '未开启'}
+            {running ? t('已开启') : t('未开启')}
           </span>
         </div>
         {running && (
@@ -212,6 +216,7 @@ function LocalCheckPanel({
   onCollapse: () => void;
   onOpenDialog: (next: InboundDialogState) => void;
 }) {
+  const { t } = useI18n();
   const rows = mapLocalCheckRows(report.Rows);
   const serviceFailed = report.Rows?.some(
     row => row.Stage === 'SSH 服务' && row.State === 'FAIL',
@@ -225,7 +230,7 @@ function LocalCheckPanel({
       <ChecksList checks={rows} />
       <div className="in-check-acts">
         <button type="button" className="btn sm" onClick={onCollapse}>
-          收起
+          {t('收起')}
         </button>
         {serviceFailed && (
           <button
@@ -234,7 +239,7 @@ function LocalCheckPanel({
             onClick={() => onOpenDialog({ kind: 'service', enabled: true })}
           >
             <Icon name="shield" className="i shield" />
-            打开 SSH 服务
+            {t('打开 SSH 服务')}
           </button>
         )}
         {firewallFailed && (
@@ -244,7 +249,7 @@ function LocalCheckPanel({
             onClick={() => onOpenDialog({ kind: 'peers' })}
           >
             <Icon name="shield" className="i shield" />
-            修复防火墙规则
+            {t('修复防火墙规则')}
           </button>
         )}
       </div>
@@ -275,9 +280,10 @@ function InboundActiveSections({
   onCollapseCheck: () => void;
   onOpenDialog: (next: InboundDialogState) => void;
 }) {
+  const { t } = useI18n();
   const shieldIcon = <Icon name="shield" className="i shield-inline" />;
   const peersSummary =
-    local.peers.length === 0 ? '同网络任何电脑' : `仅允许 ${local.peers.join(', ')}`;
+    local.peers.length === 0 ? t('同网络任何电脑') : t(`仅允许 ${local.peers.join(', ')}`);
 
   return (
     <>
@@ -288,12 +294,12 @@ function InboundActiveSections({
           </span>
           <div className="grow">
             <div className="t in-master-title">
-              允许别的电脑连本机 {shieldIcon}
+              {t('允许别的电脑连本机')} {shieldIcon}
             </div>
-            <div className="d">{`SSH 运行中 · 端口 ${local.service.port}`}</div>
+            <div className="d">{t(`SSH 运行中 · 端口 ${local.service.port}`)}</div>
           </div>
           <label className="in-switch-label">
-            <span className="sr">允许别人连本机</span>
+            <span className="sr">{t('允许别人连本机')}</span>
             <input
               className="sw"
               type="checkbox"
@@ -316,8 +322,8 @@ function InboundActiveSections({
 
         <div className="row">
           <div className="grow">
-            <div className="t">别人说连不上？</div>
-            <div className="d">一键检查服务、端口、防火墙与钥匙权限。</div>
+            <div className="t">{t('别人说连不上？')}</div>
+            <div className="d">{t('一键检查服务、端口、防火墙与钥匙权限。')}</div>
           </div>
           <button
             type="button"
@@ -326,7 +332,7 @@ function InboundActiveSections({
             onClick={onRunCheck}
           >
             <Icon name="pulse" />
-            {checkReport ? '重新检查' : '检查本机'}
+            {checkReport ? t('重新检查') : t('检查本机')}
           </button>
         </div>
 
@@ -339,7 +345,7 @@ function InboundActiveSections({
         )}
       </div>
 
-      <h2 className="sec">{`能免密连进来的电脑（${local.keys.length}）`}</h2>
+      <h2 className="sec">{t(`能免密连进来的电脑（${local.keys.length}）`)}</h2>
       <div className="card">
         {local.keys.map((keyItem: AuthorizedKeyItem) => (
           <div className="row" key={keyItem.fingerprint}>
@@ -351,15 +357,15 @@ function InboundActiveSections({
                 <span className="trunc">{keyItem.comment}</span>
               </div>
               <div className="d">
-                {`${keyItem.source === 'pair' ? '本程序配对' : '手动添加'} · ${keyItem.added} · `}
+                {`${keyItem.source === 'pair' ? t('本程序配对') : t('手动添加')} · ${keyItem.added} · `}
                 <span className="v">{keyItem.fingerprint}</span>
               </div>
             </div>
             <button
               type="button"
               className="btn sm ghost danger"
-              aria-label={`删除 ${keyItem.comment} 的钥匙`}
-              title="删除钥匙（需管理员）"
+              aria-label={t(`删除 ${keyItem.comment} 的钥匙`)}
+              title={t('删除钥匙（需管理员）')}
               onClick={() => onOpenDialog({ kind: 'remove-key', keyItem })}
             >
               <Icon name="trash" />
@@ -367,32 +373,32 @@ function InboundActiveSections({
           </div>
         ))}
         <div className="row">
-          <div className="grow d">配对时会自动加入。</div>
+          <div className="grow d">{t('配对时会自动加入。')}</div>
           <button
             type="button"
             className="btn sm"
             onClick={() => onOpenDialog({ kind: 'add-key' })}
           >
             <Icon name="plus" />
-            添加钥匙
+            {t('添加钥匙')}
           </button>
         </div>
       </div>
 
-      <h2 className="sec">安全</h2>
+      <h2 className="sec">{t('安全')}</h2>
       <div className="card">
         <div className="row">
           <div className="grow">
             <div className="t">
-              允许密码登录 {shieldIcon}
+              {t('允许密码登录')} {shieldIcon}
             </div>
-            <div className="d">关掉后仅上面列出的电脑可免密登录。</div>
+            <div className="d">{t('关掉后仅上面列出的电脑可免密登录。')}</div>
           </div>
           <input
             className="sw"
             type="checkbox"
             role="switch"
-            aria-label="允许密码登录"
+            aria-label={t('允许密码登录')}
             checked={local.passwordLogin}
             onChange={() => {
               if (local.passwordLogin && local.keys.length === 0) {
@@ -406,7 +412,7 @@ function InboundActiveSections({
         <div className="row">
           <div className="grow">
             <div className="t">
-              允许哪些电脑连 {shieldIcon}
+              {t('允许哪些电脑连')} {shieldIcon}
             </div>
             <div className="d">{peersSummary}</div>
           </div>
@@ -416,25 +422,25 @@ function InboundActiveSections({
             onClick={() => onOpenDialog({ kind: 'peers' })}
           >
             <Icon name="edit" />
-            修改
+            {t('修改')}
           </button>
         </div>
       </div>
 
-      <h2 className="sec">高级</h2>
+      <h2 className="sec">{t('高级')}</h2>
       <div className="card">
         <div className="row">
           <div className="grow">
             <div className="t">
-              开机自动启动 {shieldIcon}
+              {t('开机自动启动')} {shieldIcon}
             </div>
-            <div className="d">重启后仍可被连接。</div>
+            <div className="d">{t('重启后仍可被连接。')}</div>
           </div>
           <input
             className="sw"
             type="checkbox"
             role="switch"
-            aria-label="开机自动启动"
+            aria-label={t('开机自动启动')}
             checked={Boolean(local.service.autostart)}
             onChange={() =>
               onOpenDialog({
@@ -447,7 +453,7 @@ function InboundActiveSections({
         <div className="row">
           <div className="grow">
             <div className="t">
-              端口 {shieldIcon}
+              {t('端口')} {shieldIcon}
             </div>
           </div>
           <span className="v">{local.service.port}</span>
@@ -457,7 +463,7 @@ function InboundActiveSections({
             onClick={() => onOpenDialog({ kind: 'port' })}
           >
             <Icon name="edit" />
-            修改
+            {t('修改')}
           </button>
         </div>
       </div>
@@ -494,11 +500,12 @@ function InboundMainBody({
   onCollapseCheck: () => void;
   onOpenDialog: (next: InboundDialogState) => void;
 }) {
+  const { t } = useI18n();
   if (!local) {
     if (!loading) return null;
     return (
       <div className="card empty">
-        <p>正在读取本机 SSH 状态……</p>
+        <p>{t('正在读取本机 SSH 状态……')}</p>
       </div>
     );
   }
@@ -520,15 +527,15 @@ function InboundMainBody({
         <div className="os">
           <Icon name="in" />
         </div>
-        <h2>SSH 服务未开启</h2>
-        <p>开启后，同网络电脑可连到本机（需管理员权限）。</p>
+        <h2>{t('SSH 服务未开启')}</h2>
+        <p>{t('开启后，同网络电脑可连到本机（需管理员权限）。')}</p>
         <button
           type="button"
           className="btn pri lg"
           onClick={() => onOpenDialog({ kind: 'service', enabled: true })}
         >
           <Icon name="shield" className="i shield" />
-          打开 SSH 服务
+          {t('打开 SSH 服务')}
         </button>
       </div>
     );

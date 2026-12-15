@@ -14,6 +14,7 @@ import {
   reportFailureMessage,
   useModalDialogLifecycle,
 } from './DialogFields';
+import { useI18n } from './i18n';
 import { Icon } from './icons';
 import type {
   AppErrorBanner,
@@ -70,6 +71,7 @@ function BackupRestoreDialog({
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
 }) {
+  const { t } = useI18n();
   const planAbortRef = useRef<AbortController | null>(null);
   const applyAbortRef = useRef<AbortController | null>(null);
 
@@ -206,7 +208,7 @@ function BackupRestoreDialog({
     >
       <form onSubmit={event => void handleSubmit(event)}>
         <header>
-          <h2 id="dlg-t">{`恢复到「${formatBackupTime(item.time)}」以前？`}</h2>
+          <h2 id="dlg-t">{t(`恢复到「${formatBackupTime(item.time)}」以前？`)}</h2>
         </header>
         <div className="body">
           <PlanList
@@ -216,7 +218,7 @@ function BackupRestoreDialog({
             detailClassName="v"
           />
           <p className="bk-dlg-note">
-            仅恢复以上文件（不是系统还原）；恢复前会先备份当前文件。
+            {t('仅恢复以上文件（不是系统还原）；恢复前会先备份当前文件。')}
           </p>
           <DialogStatusNotices needsAdmin={needsAdmin} generalError={generalError} />
         </div>
@@ -229,7 +231,7 @@ function BackupRestoreDialog({
             disabled={applying}
             onClick={closeModal}
           >
-            取消
+            {t('取消')}
           </button>
           <button
             type="submit"
@@ -241,7 +243,7 @@ function BackupRestoreDialog({
             ) : (
               <Icon name="undo" />
             )}
-            恢复
+            {t('恢复')}
           </button>
         </footer>
       </form>
@@ -258,10 +260,11 @@ function BackupListContent({
   loading: boolean;
   onSelectRestore: (item: BackupItem) => void;
 }) {
+  const { lang, t } = useI18n();
   if (loading && backups.length === 0) {
     return (
       <div className="card empty">
-        <p>正在读取备份记录……</p>
+        <p>{t('正在读取备份记录……')}</p>
       </div>
     );
   }
@@ -271,23 +274,27 @@ function BackupListContent({
         <div className="os">
           <Icon name="archive" />
         </div>
-        <h2>还没有备份记录</h2>
-        <p>修改连接或本机 SSH 设置时会自动生成备份。</p>
+        <h2>{t('还没有备份记录')}</h2>
+        <p>{t('修改连接或本机 SSH 设置时会自动生成备份。')}</p>
       </div>
     );
   }
+  const sep = lang === 'en' ? ', ' : '、';
   return (
     <div className="card">
       {backups.map(item => {
         const canRestore = item.restorable && item.format === 2;
-        const subtitle = `${formatBackupTime(item.time)} · ${item.files.join('、')}`;
+        const rawTitle = backupDisplayTitle(item);
+        const displayTitle =
+          !item.what && item.format !== 1 ? item.files.join(sep) || item.id : t(rawTitle);
+        const subtitle = `${t(formatBackupTime(item.time))} · ${item.files.join(sep)}`;
         return (
           <div className="row" key={item.id}>
             <span className="os">
               <Icon name="file" />
             </span>
             <div className="grow">
-              <div className="t">{backupDisplayTitle(item)}</div>
+              <div className="t">{displayTitle}</div>
               <div className="d">{subtitle}</div>
             </div>
             {canRestore ? (
@@ -297,10 +304,10 @@ function BackupListContent({
                 onClick={() => onSelectRestore(item)}
               >
                 <Icon name="undo" />
-                恢复
+                {t('恢复')}
               </button>
             ) : (
-              <span className="pill idle">只能查看</span>
+              <span className="pill idle">{t('只能查看')}</span>
             )}
           </div>
         );
@@ -324,6 +331,7 @@ export function BackupView({
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
 }) {
+  const { t } = useI18n();
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogItem, setDialogItem] = useState<BackupDialogState>(null);
@@ -366,8 +374,8 @@ export function BackupView({
     <>
       <div className="ph">
         <div>
-          <h1>备份与恢复</h1>
-          <p>每次改文件前都会自动备份。</p>
+          <h1>{t('备份与恢复')}</h1>
+          <p>{t('每次改文件前都会自动备份。')}</p>
         </div>
       </div>
       {errorBanner}
@@ -382,7 +390,7 @@ export function BackupView({
         }}
       />
 
-      <p className="bk-note">仅恢复配置文件，不是系统还原。</p>
+      <p className="bk-note">{t('仅恢复配置文件，不是系统还原。')}</p>
 
       {dialogItem && (
         <BackupRestoreDialog

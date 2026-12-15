@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { computeDetailChecks, type CheckItemRow, type CheckVisualState } from './checks';
+import { useI18n } from './i18n';
 import { getOsMeta, Icon, OsBadge, type IconName } from './icons';
 import { formatHostEndpoint } from './pairHelpers';
 import { StatusPill } from './ShellViews';
@@ -32,20 +33,21 @@ function DetailStatusBanner({
   onOpenManagement: (action: ManagementAction) => void;
   onFullTest: () => void;
 }) {
+  const { t } = useI18n();
   if (!host.managed) {
     return (
       <div className="banner info">
         <Icon name="info" />
         <div>
-          <b>原有手写配置（只读）</b>
-          <p>想在这里改名或删除，先「交给本程序管理」。</p>
+          <b>{t('原有手写配置（只读）')}</b>
+          <p>{t('想在这里改名或删除，先「交给本程序管理」。')}</p>
           <div className="acts">
             <button
               type="button"
               className="btn sm"
               onClick={() => onOpenManagement('adopt')}
             >
-              交给本程序管理
+              {t('交给本程序管理')}
             </button>
           </div>
         </div>
@@ -57,10 +59,8 @@ function DetailStatusBanner({
       <div className="banner bad">
         <Icon name="alert" />
         <div>
-          <b>
-            连不上 {host.ip}:{host.port}
-          </b>
-          <p>对方可能关机或换了 IP。</p>
+          <b>{t(`连不上 ${host.ip}:${host.port}`)}</b>
+          <p>{t('对方可能关机或换了 IP。')}</p>
           <div className="acts">
             <button
               type="button"
@@ -68,7 +68,7 @@ function DetailStatusBanner({
               onClick={() => onOpenManagement('edit')}
             >
               <Icon name="edit" />
-              改地址
+              {t('改地址')}
             </button>
             <button
               type="button"
@@ -77,7 +77,7 @@ function DetailStatusBanner({
               onClick={onFullTest}
             >
               <Icon name="pulse" />
-              再测一次
+              {t('再测一次')}
             </button>
           </div>
         </div>
@@ -89,8 +89,8 @@ function DetailStatusBanner({
       <div className="banner bad">
         <Icon name="alert" />
         <div>
-          <b>对方不认这台电脑的钥匙了</b>
-          <p>输一次对方密码即可重新放好。</p>
+          <b>{t('对方不认这台电脑的钥匙了')}</b>
+          <p>{t('输一次对方密码即可重新放好。')}</p>
           <div className="acts">
             <button
               type="button"
@@ -98,7 +98,7 @@ function DetailStatusBanner({
               onClick={() => onOpenManagement('repair')}
             >
               <Icon name="key" />
-              重新配对
+              {t('重新配对')}
             </button>
           </div>
         </div>
@@ -110,15 +110,15 @@ function DetailStatusBanner({
       <div className="banner bad">
         <Icon name="alert" />
         <div>
-          <b>对方电脑的身份变了</b>
-          <p>先核对身份指纹，不要直接连过去。</p>
+          <b>{t('对方电脑的身份变了')}</b>
+          <p>{t('先核对身份指纹，不要直接连过去。')}</p>
           <div className="acts">
             <button
               type="button"
               className="btn sm pri"
               onClick={() => onOpenManagement('retrust')}
             >
-              对比指纹
+              {t('对比指纹')}
             </button>
           </div>
         </div>
@@ -129,6 +129,7 @@ function DetailStatusBanner({
 }
 
 export function ChecksList({ checks }: { checks: CheckItemRow[] }) {
+  const { t } = useI18n();
   return (
     <ul className="checks">
       {checks.map(item => (
@@ -136,8 +137,8 @@ export function ChecksList({ checks }: { checks: CheckItemRow[] }) {
           <span className="ic">
             <Icon name={CHECK_ICONS[item.state]} />
           </span>
-          <span className="check-label">{item.label}</span>
-          <span className="d">{item.detail}</span>
+          <span className="check-label">{t(item.label)}</span>
+          <span className="d">{t(item.detail)}</span>
         </li>
       ))}
     </ul>
@@ -167,9 +168,10 @@ function DetailCheckPanel({
   lastTime: string;
   onFullTest: () => void;
 }) {
+  const { t } = useI18n();
   const allPassed = !running && checks.every(item => item.state === 'pass');
   const hasFailure = !running && checks.some(item => item.state === 'fail');
-  const buttonLabel = raw && !hasTest ? '完整测试' : '再测一次';
+  const buttonLabel = t(raw && !hasTest ? '完整测试' : '再测一次');
 
   const testButton = (
     <button type="button" className="btn sm" disabled={running} onClick={onFullTest}>
@@ -186,15 +188,15 @@ function DetailCheckPanel({
             <Icon name="check" />
           </span>
           <div className="grow">
-            <div className="t">5 项检查全部通过</div>
-            <div className="d">上次测试：{lastTime}</div>
+            <div className="t">{t('5 项检查全部通过')}</div>
+            <div className="d">{t(`上次测试：${lastTime}`)}</div>
           </div>
           {testButton}
         </div>
         <details className="sum">
           <summary>
             <Icon name="chev" className="i chev" />
-            查看明细
+            {t('查看明细')}
           </summary>
           <ChecksList checks={checks} />
         </details>
@@ -207,12 +209,12 @@ function DetailCheckPanel({
       <div className="card">
         <div className="row">
           <div className="grow">
-            <div className="t">还没做过完整 5 项测试</div>
-            <div className="d">{untestedSummaryText(status)}</div>
+            <div className="t">{t('还没做过完整 5 项测试')}</div>
+            <div className="d">{t(untestedSummaryText(status))}</div>
           </div>
           <button type="button" className="btn sm" onClick={onFullTest}>
             <Icon name="pulse" />
-            完整测试
+            {t('完整测试')}
           </button>
         </div>
       </div>
@@ -223,7 +225,7 @@ function DetailCheckPanel({
     <div className="card">
       <ChecksList checks={checks} />
       <div className="row">
-        <div className="grow d">{running ? '正在测试……' : `上次测试：${lastTime}`}</div>
+        <div className="grow d">{running ? t('正在测试……') : t(`上次测试：${lastTime}`)}</div>
         {testButton}
       </div>
     </div>
@@ -245,11 +247,12 @@ function DetailConnectCard({
   onCopyCommand: () => void;
   onOpenTerminal: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="card">
       <div className="row tight-head">
         <span className="grow">
-          <span className="t">终端连接命令</span>
+          <span className="t">{t('终端连接命令')}</span>
         </span>
       </div>
       <div style={{ padding: '0 18px 14px' }}>
@@ -261,13 +264,13 @@ function DetailConnectCard({
             onClick={onCopyCommand}
           >
             <Icon name={cmdCopied ? 'check' : 'copy'} />
-            {cmdCopied ? '已复制' : '复制'}
+            {cmdCopied ? t('已复制') : t('复制')}
           </button>
         </div>
       </div>
       <div className="row">
         <div className="grow">
-          <div className="t">打开终端并连过去</div>
+          <div className="t">{t('打开终端并连过去')}</div>
         </div>
         <button
           type="button"
@@ -276,7 +279,7 @@ function DetailConnectCard({
           onClick={onOpenTerminal}
         >
           <Icon name="term" />
-          连接
+          {t('连接')}
         </button>
       </div>
     </div>
@@ -294,16 +297,17 @@ function InfoEditRow({
   readOnly: boolean;
   onEdit: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="row">
       <div className="grow">
-        <div className="d">{label}</div>
+        <div className="d">{t(label)}</div>
         <div className="t">{value}</div>
       </div>
       {!readOnly && (
         <button type="button" className="btn sm ghost" onClick={onEdit}>
           <Icon name="edit" />
-          修改
+          {t('修改')}
         </button>
       )}
     </div>
@@ -321,16 +325,17 @@ function FingerprintRow({
   onFetchFingerprint: () => void;
   onCopyText: (text: string, key: string) => void;
 }) {
+  const { t } = useI18n();
   if (fingerprintRecord === undefined) {
     return (
       <div className="row">
         <div className="grow">
-          <div className="t">对方身份指纹</div>
-          <div className="v trunc">点击查看</div>
+          <div className="t">{t('对方身份指纹')}</div>
+          <div className="v trunc">{t('点击查看')}</div>
         </div>
         <button type="button" className="btn sm" onClick={onFetchFingerprint}>
           <Icon name="info" />
-          查看指纹
+          {t('查看指纹')}
         </button>
       </div>
     );
@@ -341,7 +346,7 @@ function FingerprintRow({
     return (
       <div className="row">
         <div className="grow">
-          <div className="t">对方身份指纹</div>
+          <div className="t">{t('对方身份指纹')}</div>
           <div className="v trunc">{recorded}</div>
         </div>
         <button
@@ -350,7 +355,7 @@ function FingerprintRow({
           onClick={() => onCopyText(recorded, `fp:${alias}`)}
         >
           <Icon name="copy" />
-          复制指纹
+          {t('复制指纹')}
         </button>
       </div>
     );
@@ -359,8 +364,8 @@ function FingerprintRow({
   return (
     <div className="row">
       <div className="grow">
-        <div className="t">对方身份指纹</div>
-        <div className="v trunc">未记录指纹</div>
+        <div className="t">{t('对方身份指纹')}</div>
+        <div className="v trunc">{t('未记录指纹')}</div>
       </div>
     </div>
   );
@@ -381,9 +386,10 @@ function DetailInfoPanel({
   onCopyText: (text: string, key: string) => void;
   onOpenManagement: (action: ManagementAction) => void;
 }) {
+  const { t } = useI18n();
   return (
     <>
-      <h2 className="sec">对方连接信息</h2>
+      <h2 className="sec">{t('对方连接信息')}</h2>
       <div className="card">
         <InfoEditRow
           label="名字"
@@ -405,7 +411,7 @@ function DetailInfoPanel({
         />
       </div>
 
-      <h2 className="sec">安全</h2>
+      <h2 className="sec">{t('安全')}</h2>
       <div className="card">
         <FingerprintRow
           alias={host.alias}
@@ -416,15 +422,15 @@ function DetailInfoPanel({
         {!raw && (
           <div className="row">
             <div className="grow">
-              <div className="t">对方重装过系统？</div>
-              <div className="d">重装后需重新确认指纹。</div>
+              <div className="t">{t('对方重装过系统？')}</div>
+              <div className="d">{t('重装后需重新确认指纹。')}</div>
             </div>
             <button
               type="button"
               className="btn sm"
               onClick={() => onOpenManagement('retrust')}
             >
-              重新确认身份
+              {t('重新确认身份')}
             </button>
           </div>
         )}
@@ -432,12 +438,12 @@ function DetailInfoPanel({
 
       {!raw && (
         <>
-          <h2 className="sec">危险操作</h2>
+          <h2 className="sec">{t('危险操作')}</h2>
           <div className="card">
             <div className="row">
               <div className="grow">
-                <div className="t">删除这台电脑</div>
-                <div className="d">从本机删除，可选同时收回对方钥匙。</div>
+                <div className="t">{t('删除这台电脑')}</div>
+                <div className="d">{t('从本机删除，可选同时收回对方钥匙。')}</div>
               </div>
               <button
                 type="button"
@@ -445,7 +451,7 @@ function DetailInfoPanel({
                 onClick={() => onOpenManagement('remove')}
               >
                 <Icon name="trash" />
-                删除
+                {t('删除')}
               </button>
             </div>
           </div>
@@ -491,6 +497,7 @@ export function HostDetailView({
   onFetchFingerprint: () => void;
   onOpenManagement: (action: ManagementAction) => void;
 }) {
+  const { t } = useI18n();
   const raw = !host.managed;
   const checks = computeDetailChecks(host, running, report, status);
   const unhealthy = isUnhealthyDetail(status, checks, running);
@@ -503,7 +510,7 @@ export function HostDetailView({
     <>
       <button type="button" className="crumb" onClick={onBack}>
         <Icon name="back" />
-        我能连的电脑
+        {t('我能连的电脑')}
       </button>
 
       <div className="ph">
@@ -511,7 +518,7 @@ export function HostDetailView({
         <div className="grow">
           <h1 className={headingClass}>{host.alias}</h1>
           <p>
-            {osTitle} · {formatHostEndpoint(host)}
+            {t(osTitle)} · {formatHostEndpoint(host)}
           </p>
         </div>
         <div className="acts">
@@ -537,7 +544,7 @@ export function HostDetailView({
         onOpenTerminal={onOpenTerminal}
       />
 
-      <h2 className="sec">连接测试</h2>
+      <h2 className="sec">{t('连接测试')}</h2>
       <DetailCheckPanel
         checks={checks}
         raw={raw}

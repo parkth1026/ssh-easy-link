@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import { ApiError } from './api';
+import { useI18n } from './i18n';
 import { Icon, type IconName } from './icons';
 import { groupedFingerprint } from './pairHelpers';
 import type { HostFingerprints, HostItem, ManagementAction, ReportRow } from './types';
@@ -154,16 +155,18 @@ export function FieldInput({
   disabled: boolean;
   onChange: (next: string) => void;
 }) {
+  const { t } = useI18n();
+  const displayLabel = t(label);
   const errorId = `dlg-error-${fieldKey}`;
   return (
     <label className={`field${error ? ' err' : ''}`}>
-      <b>{label}</b>
+      <b>{displayLabel}</b>
       <input
         ref={inputRef}
         type="text"
         value={value}
-        placeholder={placeholder}
-        aria-label={label}
+        placeholder={placeholder ? t(placeholder) : undefined}
+        aria-label={displayLabel}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={error ? errorId : undefined}
         autoComplete="off"
@@ -174,7 +177,7 @@ export function FieldInput({
       {error && (
         <span className="msg" id={errorId}>
           <Icon name="alert" />
-          {error}
+          {t(error)}
         </span>
       )}
     </label>
@@ -262,20 +265,29 @@ function RetrustComparisonFields({
   applying: boolean;
   onCopyFingerprint: () => void;
 }) {
-  const oldText = fingerprints === null ? '正在读取……' : groupedFingerprint(fingerprints.old);
-  const newText = fingerprints === null ? '正在读取……' : groupedFingerprint(fingerprints.new);
+  const { lang, t } = useI18n();
+  const oldText = t(fingerprints === null ? '正在读取……' : groupedFingerprint(fingerprints.old));
+  const newText = t(fingerprints === null ? '正在读取……' : groupedFingerprint(fingerprints.new));
   const canCopy = Boolean(fingerprints?.new) && !applying;
 
   return (
     <>
       <p>
-        如果对方重装过系统这是正常的；否则可能有人冒充，<b>不要继续</b>。
+        {lang === 'en' ? (
+          <>
+            Normal if the target reinstalled its OS; otherwise someone may be impersonating it — <b>do not proceed</b>.
+          </>
+        ) : (
+          <>
+            如果对方重装过系统这是正常的；否则可能有人冒充，<b>不要继续</b>。
+          </>
+        )}
       </p>
-      <b>原来</b>
+      <b>{t('原来')}</b>
       <div className="fp-row">
         <div className="fp">{oldText}</div>
       </div>
-      <b>现在</b>
+      <b>{t('现在')}</b>
       <div className="fp-row">
         <div className="fp">{newText}</div>
         <button
@@ -284,7 +296,7 @@ function RetrustComparisonFields({
           disabled={!canCopy}
           onClick={onCopyFingerprint}
         >
-          复制
+          {t('复制')}
         </button>
       </div>
     </>
@@ -308,6 +320,7 @@ function RepairPasswordField({
   onRepairPasswordChange: (next: string) => void;
   onTogglePassword: () => void;
 }) {
+  const { lang, t } = useI18n();
   useLayoutEffect(() => {
     const input = firstInputRef.current;
     if (!input) return;
@@ -320,14 +333,22 @@ function RepairPasswordField({
   return (
     <div className="field">
       <label className="field-label" htmlFor="dlg-repair-pw">
-        对方电脑 <u>{host.user}</u> 的密码
+        {lang === 'en' ? (
+          <>
+            Password for <u>{host.user}</u> on target computer
+          </>
+        ) : (
+          <>
+            对方电脑 <u>{host.user}</u> 的密码
+          </>
+        )}
       </label>
       <span className="pwrow">
         <input
           id="dlg-repair-pw"
           ref={firstInputRef}
           type={showPassword ? 'text' : 'password'}
-          placeholder="只用一次，不保存"
+          placeholder={t('只用一次，不保存')}
           autoComplete="off"
           disabled={applying}
           onChange={event => onRepairPasswordChange(event.target.value)}
@@ -340,7 +361,7 @@ function RepairPasswordField({
           onClick={onTogglePassword}
         >
           <Icon name="eye" />
-          {showPassword ? '隐藏' : '显示'}
+          {showPassword ? t('隐藏') : t('显示')}
         </button>
       </span>
     </div>
@@ -434,6 +455,7 @@ function DialogLowerFields({
   onTrustChange: (checked: boolean) => void;
   onRevokeChange: (checked: boolean) => void;
 }) {
+  const { t } = useI18n();
   switch (action) {
     case 'retrust':
       return (
@@ -444,7 +466,7 @@ function DialogLowerFields({
             disabled={applying}
             onChange={event => onTrustChange(event.target.checked)}
           />
-          我确认对方电脑重装过系统
+          {t('我确认对方电脑重装过系统')}
         </label>
       );
     case 'remove':
@@ -456,7 +478,7 @@ function DialogLowerFields({
             disabled={applying}
             onChange={event => onRevokeChange(event.target.checked)}
           />
-          同时收回放在对方电脑上的钥匙（推荐）
+          {t('同时收回放在对方电脑上的钥匙（推荐）')}
         </label>
       );
     case 'repair':
@@ -480,10 +502,11 @@ export function PlanList({
   detailClassName?: string;
   resolveIcon?: (detail: string) => IconName;
 }) {
+  const { t } = useI18n();
   const seen = new Map<string, number>();
   return (
-    <ul className="plan" aria-label="变更计划">
-      {planning && <li>{loadingText}</li>}
+    <ul className="plan" aria-label={t('变更计划')}>
+      {planning && <li>{t(loadingText)}</li>}
       {!planning &&
         rows.map(row => {
           const baseKey = `${row.Stage}:${row.Detail}`;
@@ -493,7 +516,7 @@ export function PlanList({
             <li key={`${baseKey}#${count}`}>
               <Icon name={resolveIcon ? resolveIcon(row.Detail) : 'file'} />
               <span className={detailClassName} style={{ overflowWrap: 'anywhere' }}>
-                {row.Detail}
+                {t(row.Detail)}
               </span>
             </li>
           );
@@ -509,17 +532,18 @@ export function DialogStatusNotices({
   needsAdmin: boolean;
   generalError: string;
 }) {
+  const { t } = useI18n();
   return (
     <>
       {needsAdmin && (
         <p className="admin">
           <Icon name="shield" />
-          需要管理员权限。
+          {t('需要管理员权限。')}
         </p>
       )}
       {generalError && (
         <p className="dlg-alert" role="alert">
-          {generalError}
+          {t(generalError)}
         </p>
       )}
     </>
@@ -587,6 +611,7 @@ export function DialogModalShell({
   onTrustChange: (checked: boolean) => void;
   onRevokeChange: (checked: boolean) => void;
 }) {
+  const { t } = useI18n();
   return (
     <dialog
       id="dlg"
@@ -601,7 +626,7 @@ export function DialogModalShell({
       <form onSubmit={onSubmit}>
         <header>
           <h2 id="dlg-t" style={action === 'retrust' ? { color: 'var(--danger)' } : undefined}>
-            {headingText}
+            {t(headingText)}
           </h2>
         </header>
         <div className="body">
@@ -638,14 +663,14 @@ export function DialogModalShell({
             disabled={applying}
             onClick={onCancelClick}
           >
-            {cancelText}
+            {t(cancelText)}
           </button>
           <button
             type="submit"
             className={`btn ${destructive ? 'danger solid' : 'pri'}`}
             disabled={confirmDisabled}
           >
-            {confirmText}
+            {t(confirmText)}
           </button>
         </footer>
       </form>

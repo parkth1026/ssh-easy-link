@@ -403,18 +403,19 @@ function PairFailureBanner({
   onStartAutoWait: () => void;
   onCopyFailedReport: () => void;
 }) {
+  const { t } = useI18n();
   if (!failure) return null;
   if (failure.kind === 'bootstrap') {
     return (
       <div className="banner warn" role="alert">
         <Icon name="alert" />
         <div>
-          <b>{failure.title}</b>
-          <p>请先完成右侧对方电脑操作。</p>
+          <b>{t(failure.title)}</b>
+          <p>{t('请先完成右侧对方电脑操作。')}</p>
           <div className="acts">
             <button type="button" className="btn sm" onClick={onStartAutoWait}>
               <Icon name="pulse" />
-              自动等待
+              {t('自动等待')}
             </button>
           </div>
         </div>
@@ -426,8 +427,8 @@ function PairFailureBanner({
       <div className="banner bad" role="alert">
         <Icon name="alert" />
         <div>
-          <b>{failure.title}</b>
-          <p>地址和账号已保留，重输密码即可。</p>
+          <b>{t(failure.title)}</b>
+          <p>{t('地址和账号已保留，重输密码即可。')}</p>
         </div>
       </div>
     );
@@ -436,7 +437,7 @@ function PairFailureBanner({
     <div className="banner bad" role="alert">
       <Icon name="alert" />
       <div>
-        <b>{failure.title}</b>
+        <b>{t(failure.title)}</b>
         {failure.report && (
           <div className="acts">
             <button
@@ -445,7 +446,7 @@ function PairFailureBanner({
               onClick={onCopyFailedReport}
             >
               <Icon name={diagCopied ? 'check' : 'copy'} />
-              {diagCopied ? '已复制' : '复制问题详情'}
+              {diagCopied ? t('已复制') : t('复制问题详情')}
             </button>
           </div>
         )}
@@ -481,7 +482,7 @@ function PairAddressField({
         type="text"
         name="ip"
         value={addressText}
-        placeholder={placeholder}
+        placeholder={t(placeholder)}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="none"
@@ -493,7 +494,7 @@ function PairAddressField({
       {ipError && (
         <span className="msg" id="pair-ip-err">
           <Icon name="alert" />
-          {ipError}
+          {t(ipError)}
         </span>
       )}
     </div>
@@ -642,7 +643,7 @@ function PairAliasControl({
       {aliasError && (
         <span className="msg" id="pair-alias-err">
           <Icon name="alert" />
-          {aliasError}
+          {t(aliasError)}
         </span>
       )}
     </div>
@@ -708,7 +709,7 @@ function PairMineCard({
         </span>
         <div className="meta">
           <b>{t('这台电脑（我）')}</b>
-          <span>{derived.mineSub}</span>
+          <span>{t(derived.mineSub)}</span>
         </div>
         <span className={pillClass}>
           {derived.pillSpin && <progress className="spin" aria-label={t('等待对方就绪')} />}
@@ -756,7 +757,7 @@ function PairMineCard({
         />
         <details className="fp-details">
           <summary>{t('高级：对方身份指纹（首次自动信任）')}</summary>
-          <p>{fingerprint ? groupedFingerprint(fingerprint) : t('连通后自动读取')}</p>
+          <p>{fingerprint ? t(groupedFingerprint(fingerprint)) : t('连通后自动读取')}</p>
         </details>
         <div className="pair-foot-acts">
           <button className="btn ghost" type="button" onClick={onCancel}>

@@ -14,6 +14,7 @@ import { deriveFullTestOutcome } from './checks';
 import { BackupView } from './BackupView';
 import { HostDetailView } from './HostDetailView';
 import { HostListView } from './HostListView';
+import { useI18n } from './i18n';
 import { InboundView } from './InboundView';
 import { ManagementDialog } from './ManagementDialog';
 import { sortHostsNaturally } from './pairHelpers';
@@ -411,8 +412,9 @@ function MainPageView({
   onOpenDetail: (alias: string) => void;
   onOpenManagement: (action: ManagementAction, alias: string) => void;
 }) {
+  const { t } = useI18n();
   if (view.kind === 'connecting') {
-    return <p role="status">正在连接本机服务…</p>;
+    return <p role="status">{t('正在连接本机服务…')}</p>;
   }
   if (view.kind === 'disconnected') {
     return <DisconnectedCard view={view} onRedetect={onRedetect} />;
@@ -885,7 +887,6 @@ export function App() {
 
   const enterDisconnected = useCallback((reason: 'auth' | 'network') => {
     stopLifecycle();
-    // Opening the session can succeed even when the watch stream immediately fails.
     if (connectedAt.current !== null && performance.now() - connectedAt.current >= 10_000) {
       retryCount.current = 0;
     }

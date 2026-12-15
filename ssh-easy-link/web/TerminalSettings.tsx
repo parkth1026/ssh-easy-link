@@ -99,7 +99,7 @@ export function TerminalSettings({ api, notify }: { api: ApiClient; notify: (tex
             ))}
           </div>
           <p>{t('本机找不到所选程序时会自动选择。登录后，命令由对方电脑的默认环境执行。')}</p>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{t(error)}</p>}
         </div>
         <footer>
           <button type="button" className="btn" disabled={saving} onClick={() => dialog.current?.close()}>{t('取消')}</button>

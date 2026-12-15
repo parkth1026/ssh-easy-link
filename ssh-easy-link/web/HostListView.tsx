@@ -22,13 +22,14 @@ function HostRowSubline({
   why?: string;
   busy: boolean;
 }) {
+  const { t } = useI18n();
   const failedStatus =
     status === 'unreachable' || status === 'auth_failed' || status === 'hostkey_changed';
   if (!busy && why && failedStatus) {
     const color = status === 'unreachable' ? 'var(--danger)' : 'var(--warn)';
     return (
       <div className="d trunc">
-        <span style={{ color }}>{why}</span>
+        <span style={{ color }}>{t(why)}</span>
       </div>
     );
   }

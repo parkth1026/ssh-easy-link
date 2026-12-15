@@ -96,13 +96,14 @@ function RemoteFooterNote({
   targetEndpoint: string;
 }) {
   const { lang, t } = useI18n();
+  const displayEndpoint = t(targetEndpoint);
   if (probeMode === 'waiting') {
     return (
       <>
         <progress className="spin" aria-label={t('检测中')} />
         <span>
           {lang === 'en' ? (
-            <>Checking <b>{targetEndpoint}</b> every 1.5s — turns green automatically</>
+            <>Checking <b>{displayEndpoint}</b> every 1.5s — turns green automatically</>
           ) : (
             <>每 1.5 秒检测 <b>{targetEndpoint}</b>，跑完自动变绿</>
           )}
@@ -116,7 +117,7 @@ function RemoteFooterNote({
         <Icon name="alert" />
         <span>
           {lang === 'en' ? (
-            <>Cannot reach <b>{targetEndpoint}</b>. Check if the command showed errors.</>
+            <>Cannot reach <b>{displayEndpoint}</b>. Check if the command showed errors.</>
           ) : (
             <>连不上 <b>{targetEndpoint}</b>，检查对方命令是否报红字</>
           )}
@@ -153,7 +154,7 @@ export function PairRemoteCard({
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
 }) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
   const [copiedKey, setCopiedKey] = useState('');
   const [busyState, setBusyState] = useState<{ key: string; message: string } | null>(null);
@@ -209,11 +210,7 @@ export function PairRemoteCard({
         ? ' remote-hot'
         : '';
 
-  const previewNote = lang === 'en'
-    ? (preview.note.includes('同网段')
-        ? `→ Copy A / B to the left (prefer ${preview.addressChip.replace(/\.x$/, '.*')} on the same subnet)`
-        : t(preview.note))
-    : preview.note;
+  const previewNote = t(preview.note);
 
   return (
     <section className={`pcard card-remote${cardTone}`} aria-label={t('对方电脑操作')}>
@@ -281,7 +278,7 @@ export function PairRemoteCard({
           <div className="see-out">
             <span className="see-chip">
               <span className="ab">A</span>
-              {preview.addressChip}
+              {t(preview.addressChip)}
             </span>
             <span className="see-chip">
               <span className="ab">B</span>

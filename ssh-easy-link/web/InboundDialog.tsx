@@ -20,6 +20,7 @@ import {
   reportFailureMessage,
   useModalDialogLifecycle,
 } from './DialogFields';
+import { useI18n } from './i18n';
 import { Icon, type IconName } from './icons';
 import { deriveSubnetExamples, parsePortToken } from './pairHelpers';
 import type {
@@ -323,10 +324,11 @@ function PeersScopeFields({
   onPeerModeChange: (mode: PeerScopeMode) => void;
   onPeersTextChange: (value: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <fieldset className="field">
-        <legend>来源范围</legend>
+        <legend>{t('来源范围')}</legend>
         <label className="check">
           <input
             type="radio"
@@ -335,7 +337,7 @@ function PeersScopeFields({
             disabled={applying}
             onChange={() => onPeerModeChange('any')}
           />
-          同网络任何电脑
+          {t('同网络任何电脑')}
         </label>
         <label className="check">
           <input
@@ -345,7 +347,7 @@ function PeersScopeFields({
             disabled={applying}
             onChange={() => onPeerModeChange('selected')}
           />
-          仅允许以下 IP
+          {t('仅允许以下 IP')}
         </label>
       </fieldset>
       {peerMode === 'selected' && (
@@ -382,11 +384,12 @@ function AddKeyFields({
   onPickKeyFile: () => void;
   onFileSelected: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
+  const { t } = useI18n();
   const errId = 'dlg-error-pubkey';
   return (
     <>
       <label className={`field${fieldError ? ' err' : ''}`}>
-        <b>对方发来的公钥（一整行）</b>
+        <b>{t('对方发来的公钥（一整行）')}</b>
         <textarea
           ref={textareaRef}
           value={publicKeyText}
@@ -400,7 +403,7 @@ function AddKeyFields({
         {fieldError && (
           <span className="msg" id={errId}>
             <Icon name="alert" />
-            {fieldError}
+            {t(fieldError)}
           </span>
         )}
       </label>
@@ -418,7 +421,7 @@ function AddKeyFields({
         onClick={onPickKeyFile}
       >
         <Icon name="file" />
-        从文件选择…
+        {t('从文件选择…')}
       </button>
     </>
   );
@@ -461,20 +464,21 @@ function InboundDialogFields({
   onPickKeyFile: () => void;
   onFileSelected: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
+  const { t } = useI18n();
   switch (state.kind) {
     case 'zero-keys':
       return (
         <div className="banner bad" style={{ marginBottom: 8 }}>
           <Icon name="alert" />
           <div>
-            <b>目前没有免密钥匙</b>
-            <p>现在关闭后任何电脑都无法连入本机。请先添加至少一把钥匙。</p>
+            <b>{t('目前没有免密钥匙')}</b>
+            <p>{t('现在关闭后任何电脑都无法连入本机。请先添加至少一把钥匙。')}</p>
           </div>
         </div>
       );
     case 'password-login':
       return !state.enabled ? (
-        <p>关闭后，仅上面列出的 {keyCount} 台电脑可免密连入本机。</p>
+        <p>{t(`关闭后，仅上面列出的 ${keyCount} 台电脑可免密连入本机。`)}</p>
       ) : null;
     case 'peers':
       return (
@@ -679,6 +683,7 @@ function InboundDialogShell({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancelClick: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <dialog
       id="dlg"
@@ -696,7 +701,7 @@ function InboundDialogShell({
             id="dlg-t"
             style={meta.dangerHeading ? { color: 'var(--danger)' } : undefined}
           >
-            {meta.heading}
+            {t(meta.heading)}
           </h2>
         </header>
         <div className="body">
@@ -718,7 +723,7 @@ function InboundDialogShell({
               className="btn pri"
               onClick={onCancelClick}
             >
-              知道了
+              {t('知道了')}
             </button>
           ) : (
             <>
@@ -730,7 +735,7 @@ function InboundDialogShell({
                 disabled={applying}
                 onClick={onCancelClick}
               >
-                取消
+                {t('取消')}
               </button>
               <button
                 type="submit"
@@ -738,7 +743,7 @@ function InboundDialogShell({
                 disabled={confirmDisabled}
               >
                 {needsAdmin && <Icon name="shield" className="i shield" />}
-                {meta.confirmText}
+                {t(meta.confirmText)}
               </button>
             </>
           )}

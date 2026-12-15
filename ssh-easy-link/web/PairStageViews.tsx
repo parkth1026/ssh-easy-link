@@ -41,7 +41,7 @@ export function PairTopoBar({
         </span>
         <div>
           <b>{t('这台电脑（我）')}</b>
-          <small>{myComputer}</small>
+          <small>{t(myComputer)}</small>
         </div>
       </div>
       <div className={`topo-mid ${statusCls}`}>
@@ -121,14 +121,15 @@ export function ManualCopyFallback({
   value: string;
   ariaLabel: string;
 }) {
+  const { t } = useI18n();
   return (
     <div className="manual-fallback" role="status">
-      <p>{message}</p>
+      <p>{t(message)}</p>
       <input
         type="text"
         readOnly
         className="manual-copy"
-        aria-label={ariaLabel}
+        aria-label={t(ariaLabel)}
         value={value}
         onFocus={event => event.currentTarget.select()}
         onClick={event => event.currentTarget.select()}
@@ -156,11 +157,12 @@ export function PairRunningView({
   onBack: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="pair-solo">
       <button type="button" className="crumb" onClick={onBack}>
         <Icon name="back" />
-        我能连的电脑
+        {t('我能连的电脑')}
       </button>
       <PairTopoBar
         myComputer={myComputer}
@@ -170,7 +172,7 @@ export function PairRunningView({
         statusCls="wait"
       />
       <div className="wcard">
-        <h2>正在连接并放钥匙……</h2>
+        <h2>{t('正在连接并放钥匙……')}</h2>
         <div className="card">
           <ul className="checks" aria-live="polite">
             <li className={preProbed ? 'pass' : 'wait'}>
@@ -178,43 +180,43 @@ export function PairRunningView({
                 {preProbed ? (
                   <Icon name="check" />
                 ) : (
-                  <progress className="spin sm" aria-label="进行中" />
+                  <progress className="spin sm" aria-label={t('进行中')} />
                 )}
               </span>
-              <span className="check-label">连通并记录首次指纹</span>
+              <span className="check-label">{t('连通并记录首次指纹')}</span>
               <span className="d">TCP {port}</span>
             </li>
             <li className="wait">
               <span className="ic">
                 {preProbed ? (
-                  <progress className="spin sm" aria-label="进行中" />
+                  <progress className="spin sm" aria-label={t('进行中')} />
                 ) : (
                   <Icon name="chev" />
                 )}
               </span>
-              <span className="check-label">把钥匙放到对方电脑</span>
+              <span className="check-label">{t('把钥匙放到对方电脑')}</span>
             </li>
             <li className="wait">
               <span className="ic">
                 <Icon name="chev" />
               </span>
-              <span className="check-label">测试免密码登录</span>
+              <span className="check-label">{t('测试免密码登录')}</span>
             </li>
             <li className="wait">
               <span className="ic">
                 <Icon name="chev" />
               </span>
-              <span className="check-label">关回临时密码登录</span>
+              <span className="check-label">{t('关回临时密码登录')}</span>
             </li>
           </ul>
         </div>
         <div className="wfoot">
           <button type="button" className="btn ghost" onClick={onCancel}>
-            取消
+            {t('取消')}
           </button>
           <span className="status">
-            <progress className="spin" aria-label="配对中" />
-            约 5–10 秒……
+            <progress className="spin" aria-label={t('配对中')} />
+            {t('约 5–10 秒……')}
           </span>
         </div>
       </div>
@@ -289,6 +291,7 @@ export function PairDoneView({
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onError: (error: unknown) => void;
 }) {
+  const { t } = useI18n();
   const [clipboardOk, setClipboardOk] = useState(() => report.Meta?.clipboard === 'written');
   const [busyMessage, setBusyMessage] = useState(() => resolveInitialDoneBusy(report));
 
@@ -316,7 +319,7 @@ export function PairDoneView({
     <div className="pair-solo">
       <button type="button" className="crumb" onClick={onFinish}>
         <Icon name="back" />
-        我能连的电脑
+        {t('我能连的电脑')}
       </button>
       <PairTopoBar
         myComputer={myComputer}
@@ -330,14 +333,14 @@ export function PairDoneView({
           <div className="badge">
             <Icon name="check" />
           </div>
-          <h2>已连好「{alias}」</h2>
+          <h2>{t(`已连好「${alias}」`)}</h2>
         </div>
         <ul className="checks boxed">
           <li className="pass">
             <span className="ic">
               <Icon name="check" />
             </span>
-            <span className="check-label">网络连通</span>
+            <span className="check-label">{t('网络连通')}</span>
             <span className="d">
               {ip}:{port}
             </span>
@@ -346,22 +349,22 @@ export function PairDoneView({
             <span className="ic">
               <Icon name="check" />
             </span>
-            <span className="check-label">免密码登录通过</span>
+            <span className="check-label">{t('免密码登录通过')}</span>
             <span className="d">publickey</span>
           </li>
           <li className="pass">
             <span className="ic">
               <Icon name="check" />
             </span>
-            <span className="check-label">对方账号核对通过</span>
+            <span className="check-label">{t('对方账号核对通过')}</span>
             <span className="d">{accountDetail}</span>
           </li>
           <li className={restore.status}>
             <span className="ic">
               <Icon name={restore.icon} />
             </span>
-            <span className="check-label">{restore.label}</span>
-            {restore.detail && <span className="d">{restore.detail}</span>}
+            <span className="check-label">{t(restore.label)}</span>
+            {restore.detail && <span className="d">{t(restore.detail)}</span>}
           </li>
         </ul>
         <div className="code">
@@ -372,7 +375,7 @@ export function PairDoneView({
             onClick={() => void handleCopyCommand()}
           >
             <Icon name={clipboardOk ? 'check' : 'copy'} />
-            {clipboardOk ? '已复制' : '复制'}
+            {clipboardOk ? t('已复制') : t('复制')}
           </button>
         </div>
         {busyMessage && (
@@ -384,15 +387,15 @@ export function PairDoneView({
         )}
         <div className="wfoot">
           <button type="button" className="btn ghost" onClick={onPairAnother}>
-            再连一台
+            {t('再连一台')}
           </button>
           <span className="fr">
             <button type="button" className="btn lg" onClick={onFinish}>
-              完成
+              {t('完成')}
             </button>
             <button type="button" className="btn pri lg" onClick={onOpenTerminal}>
               <Icon name="term" />
-              现在连过去试试
+              {t('现在连过去试试')}
             </button>
           </span>
         </div>

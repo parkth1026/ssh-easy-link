@@ -48,16 +48,21 @@ function SidebarHostRow({
   onOpenDetail: (alias: string) => void;
   onOpenTerminal: (alias: string) => void;
 }) {
+  const { lang, t } = useI18n();
   const dotTone = resolveSideDotTone(status);
   const [_, statusText] = PILL_META[status];
   const endpoint = formatHostEndpoint(host);
+  const rowTitle =
+    lang === 'en'
+      ? `${host.alias} · ${endpoint} (${t(statusText)})`
+      : `${host.alias} · ${endpoint}（${statusText}）`;
   return (
     <div className={`side-host-row${active ? ' active' : ''}`}>
       <button
         type="button"
         className="side-host-btn"
         aria-current={active ? 'true' : undefined}
-        title={`${host.alias} · ${endpoint}（${statusText}）`}
+        title={rowTitle}
         onClick={() => onOpenDetail(host.alias)}
       >
         <span className={`side-dot ${dotTone}`} aria-hidden="true" />
@@ -67,8 +72,8 @@ function SidebarHostRow({
         <button
           type="button"
           className="side-term-btn"
-          aria-label={`终端连接 ${host.alias}`}
-          title={`打开终端连接 ${host.alias}`}
+          aria-label={t(`终端连接 ${host.alias}`)}
+          title={t(`打开终端连接 ${host.alias}`)}
           onClick={() => onOpenTerminal(host.alias)}
         >
           <Icon name="term" />
@@ -95,6 +100,7 @@ function SidebarHostTree({
   onOpenDetail: (alias: string) => void;
   onOpenTerminal: (alias: string) => void;
 }) {
+  const { t } = useI18n();
   if (hosts.length === 0) return null;
   const managedHosts = hosts.filter(item => item.managed);
   const unmanagedHosts = hosts.filter(item => !item.managed);
@@ -103,7 +109,7 @@ function SidebarHostTree({
     testingAliases[alias] || listBusy ? 'checking' : (results[alias]?.state ?? 'idle');
 
   return (
-    <div className="side-tree" role="group" aria-label="已保存的电脑">
+    <div className="side-tree" role="group" aria-label={t('已保存的电脑')}>
       {managedHosts.map(host => (
         <SidebarHostRow
           key={host.alias}
@@ -116,7 +122,7 @@ function SidebarHostTree({
       ))}
       {unmanagedHosts.length > 0 && (
         <>
-          <div className="side-tree-sec">原有配置 ({unmanagedHosts.length})</div>
+          <div className="side-tree-sec">{t(`原有配置 (${unmanagedHosts.length})`)}</div>
           {unmanagedHosts.map(host => (
             <SidebarHostRow
               key={host.alias}
@@ -267,7 +273,7 @@ export function Sidebar({
       <div className="side-foot">
         {showIdentity && (
           <div className="me" title={identitySummary.title}>
-            <b>{lang === 'en' ? `This PC: ${identitySummary.computer}` : `这台电脑：${identitySummary.computer}`}</b>
+            <b>{lang === 'en' ? `This PC: ${t(identitySummary.computer)}` : `这台电脑：${identitySummary.computer}`}</b>
             {identitySummary.line}
           </div>
         )}
@@ -320,8 +326,8 @@ export function Sidebar({
         <button
           className="btn sm ghost icon theme-btn-mini"
           type="button"
-          aria-label={`切换外观（当前：${themeDisplay.label}）`}
-          title={`外观：${themeDisplay.label}`}
+          aria-label={t(`切换外观（当前：${themeDisplay.label}）`)}
+          title={t(`外观：${themeDisplay.label}`)}
           onClick={() => onThemeChange(themeDisplay.next)}
         >
           <Icon name={themeDisplay.miniIcon} />
@@ -335,24 +341,43 @@ export function DisconnectedCard({ view, onRedetect }: {
   view: Extract<ViewState, { kind: 'disconnected' }>;
   onRedetect: () => void;
 }) {
+  const { lang, t } = useI18n();
   const needsAuth = view.reason === 'auth';
   return (
     <div className="card s1" aria-live="polite">
       <div className="os">
         <Icon name="alert" />
       </div>
-      <h1>{needsAuth ? '页面授权已失效' : '无法连接本机服务'}</h1>
+      <h1>{t(needsAuth ? '页面授权已失效' : '无法连接本机服务')}</h1>
       {needsAuth ? (
-        <p>请重新双击 <b>SSH 简易连接</b>，在新打开的页面继续操作。</p>
+        <p>
+          {lang === 'en' ? (
+            <>
+              Please relaunch <b>{t('SSH 简易连接')}</b> to continue in a new browser tab.
+            </>
+          ) : (
+            <>
+              请重新双击 <b>SSH 简易连接</b>，在新打开的页面继续操作。
+            </>
+          )}
+        </p>
       ) : (
         <>
           <p>
-            {view.retry === 'waiting' && '正在尝试自动重连。'}
-            {view.retry === 'checking' && '正在检测本机服务。'}
-            如果程序已退出，请重新双击 <b>SSH 简易连接</b>。
+            {view.retry === 'waiting' && `${t('正在尝试自动重连。')}${lang === 'en' ? ' ' : ''}`}
+            {view.retry === 'checking' && `${t('正在检测本机服务。')}${lang === 'en' ? ' ' : ''}`}
+            {lang === 'en' ? (
+              <>
+                If the app exited, relaunch <b>{t('SSH 简易连接')}</b>.
+              </>
+            ) : (
+              <>
+                如果程序已退出，请重新双击 <b>SSH 简易连接</b>。
+              </>
+            )}
           </p>
           <button type="button" className="btn pri" disabled={view.retry === 'checking'} onClick={onRedetect}>
-            重新检测
+            {t('重新检测')}
           </button>
         </>
       )}
@@ -369,12 +394,13 @@ export function ErrorBanner({
   onCopyDetail: (detail: string) => void;
   onDismiss: () => void;
 }) {
+  const { t } = useI18n();
   if (!banner) return null;
   return (
     <div className="banner bad" role="alert">
       <Icon name="alert" />
       <div className="grow">
-        <b>{banner.message}</b>
+        <b>{t(banner.message)}</b>
         <div className="acts">
           <button
             type="button"
@@ -382,10 +408,10 @@ export function ErrorBanner({
             onClick={() => onCopyDetail(banner.detail)}
           >
             <Icon name="copy" />
-            复制问题详情
+            {t('复制问题详情')}
           </button>
           <button type="button" className="btn sm ghost" onClick={onDismiss}>
-            关闭
+            {t('关闭')}
           </button>
         </div>
       </div>
@@ -402,6 +428,7 @@ export function ToastRegion({
   liveText: string;
   onDismiss: (id: number) => void;
 }) {
+  const { t } = useI18n();
   const regionRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
@@ -426,15 +453,15 @@ export function ToastRegion({
         ref={regionRef}
         popover="manual"
         role="region"
-        aria-label="通知"
+        aria-label={t('通知')}
       >
         {toasts.map(item => (
           <div className={`toast${item.error ? ' error' : ''}`} key={item.id}>
             <Icon name={item.error ? 'alert' : 'check'} />
-            <span>{item.message}</span>
+            <span>{t(item.message)}</span>
             <button
               type="button"
-              aria-label="关闭通知"
+              aria-label={t('关闭通知')}
               onClick={() => onDismiss(item.id)}
             >
               <Icon name="x" />
@@ -443,7 +470,7 @@ export function ToastRegion({
         ))}
       </div>
       <p className="sr" id="live" aria-live="polite">
-        {liveText}
+        {t(liveText)}
       </p>
     </>
   );

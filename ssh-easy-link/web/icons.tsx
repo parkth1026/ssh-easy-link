@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useI18n } from './i18n';
 import type { HostOS } from './types';
 
 export type IconName =
@@ -170,9 +171,10 @@ export function getOsMeta(os: HostOS): [string, IconName] {
 }
 
 export function OsBadge({ os }: { os: HostOS }) {
+  const { t } = useI18n();
   const [title, glyph] = getOsMeta(os);
   return (
-    <span className="os" title={title}>
+    <span className="os" title={t(title)}>
       <Icon name={glyph} />
     </span>
   );
