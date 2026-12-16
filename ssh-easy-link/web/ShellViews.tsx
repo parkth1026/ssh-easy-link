@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { PILL_META } from './checks';
-import type { ApiClient } from './api';
+import { ApiError, type ApiClient } from './api';
 import { useI18n } from './i18n';
 import { TerminalSettings } from './TerminalSettings';
 import { Icon } from './icons';
@@ -183,6 +183,7 @@ export function Sidebar({
   hostCount,
   identity,
   theme,
+  onStopped,
   onThemeChange,
   onNavigateList,
   onNavigateSection,
@@ -200,6 +201,7 @@ export function Sidebar({
   onNotify: (message: string) => void;
   identity: LocalIdentity;
   theme: ThemeMode;
+  onStopped: () => void;
   onThemeChange: (next: ThemeMode) => void;
   onNavigateList: () => void;
   onNavigateSection: (section: 'in' | 'backups') => void;
@@ -209,6 +211,7 @@ export function Sidebar({
   const { lang, setLang, t } = useI18n();
   const activeSection = resolveActiveSection(view.kind);
   const activeAlias = view.kind === 'detail' ? view.alias : null;
+  const [confirmExit, setConfirmExit] = useState(false);
   const themeDisplay = resolveThemeDisplay(theme);
   const identitySummary = formatIdentitySummary(identity);
   const connected = view.kind !== 'disconnected' && view.kind !== 'connecting';
@@ -323,6 +326,11 @@ export function Sidebar({
             EN
           </button>
         </div>
+        {connected && (
+          <button type="button" className="btn sm ghost" onClick={() => setConfirmExit(true)}>
+            {t('退出程序')}
+          </button>
+        )}
         <button
           className="btn sm ghost icon theme-btn-mini"
           type="button"
@@ -333,6 +341,9 @@ export function Sidebar({
           <Icon name={themeDisplay.miniIcon} />
         </button>
       </div>
+      {connected && confirmExit && (
+        <ExitDialog apiClient={apiClient} onCancel={() => setConfirmExit(false)} onStopped={onStopped} />
+      )}
     </aside>
   );
 }
@@ -473,5 +484,51 @@ export function ToastRegion({
         {t(liveText)}
       </p>
     </>
+  );
+}
+
+function ExitDialog({ apiClient, onCancel, onStopped }: {
+  apiClient: ApiClient;
+  onCancel: () => void;
+  onStopped: () => void;
+}) {
+  const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  async function exit() {
+    setPending(true);
+    setError('');
+    try {
+      await apiClient.stopInstance();
+      onStopped();
+    } catch (err) {
+      setPending(false);
+      setError(err instanceof ApiError && err.status === 409
+        ? '正在执行任务，请完成后再退出。' : '退出失败，请重试。');
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="exit-title" onCancel={event => {
+      event.preventDefault();
+      if (!pending) onCancel();
+    }}>
+      <header><h2 id="exit-title">{t('退出程序？')}</h2></header>
+      <div className="body">
+        <p>{t('此实例的所有页面都会断开，未保存的内容将丢失。系统 SSH 服务不会关闭。')}</p>
+        {error && <p role="alert">{t(error)}</p>}
+      </div>
+      <footer>
+        <button type="button" className="btn" disabled={pending} onClick={onCancel}>{t('取消')}</button>
+        <button type="button" className="btn danger solid" disabled={pending} onClick={exit}>{t('退出程序')}</button>
+      </footer>
+    </dialog>
   );
 }

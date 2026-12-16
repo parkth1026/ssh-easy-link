@@ -80,6 +80,7 @@ function hostActionPath(
 export interface ApiClient {
   setToken(next: string | null): void;
   isTokenBad(): boolean;
+  stopInstance(): Promise<void>;
   session(action: 'open' | 'heartbeat' | 'close'): Promise<unknown>;
   sendCloseKeepalive(): void;
   startWatch(): void;
@@ -140,6 +141,7 @@ export function createApiClient(
 ): ApiClient {
   let sessionId = crypto.randomUUID();
   let token: string | null = null;
+  let stopping = false;
   let generation = 0;
   let watchController: AbortController | null = null;
 
@@ -156,6 +158,7 @@ export function createApiClient(
   setToken(initialToken);
 
   function disconnect(reason: 'auth' | 'network'): void {
+    if (stopping && reason === 'network') return;
     if (reason === 'auth') setToken(null);
     else invalidateRequests();
     onDisconnect(reason);
@@ -184,6 +187,7 @@ export function createApiClient(
       response = await fetch(path, {
         method,
         cache: 'no-store',
+        redirect: 'error',
         headers,
         signal,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -293,6 +297,17 @@ export function createApiClient(
   return {
     setToken,
     isTokenBad: () => !token,
+    async stopInstance() {
+      stopping = true;
+      try {
+        const result = await post<{ stopped: boolean }>('/api/instance/stop', {}, AbortSignal.timeout(5000));
+        if (!result.stopped) throw new ApiError('退出失败，请重试。');
+        setToken(null);
+      } finally {
+        stopping = false;
+        if (token && !watchController) startWatch();
+      }
+    },
     session: action => post('/api/session', { id: sessionId, action },
       action === 'open' ? AbortSignal.timeout(5_000) : undefined),
     sendCloseKeepalive: () => {

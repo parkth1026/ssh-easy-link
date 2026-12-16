@@ -548,6 +548,7 @@ function WorkbenchLayout({
   actions,
   onHostAdded,
   onReportBanner,
+  onStopped,
   onThemeChange,
   onRedetect,
   onBackToList,
@@ -582,6 +583,7 @@ function WorkbenchLayout({
   actions: HostDetailActions;
   onHostAdded: () => Promise<HostItem[]>;
   onReportBanner: (banner: AppErrorBanner | null) => void;
+  onStopped: () => void;
   onThemeChange: (next: ThemeMode) => void;
   onRedetect: () => void;
   onBackToList: () => void;
@@ -621,6 +623,7 @@ function WorkbenchLayout({
           hostCount={hosts.length}
           identity={identity}
           theme={theme}
+          onStopped={onStopped}
           onThemeChange={onThemeChange}
           onNavigateList={() => {
             if (view.kind === 'disconnected') return;
@@ -844,6 +847,8 @@ function useHostInventory({
 const retryDelays = [1000, 2000, 4000];
 
 export function App() {
+  const { t } = useI18n();
+  const [stopped, setStopped] = useState(false);
   const [view, setView] = useState<ViewState>({ kind: 'connecting' });
   const [reports, setReports] = useState<Record<string, EngineReport>>({});
   const [fingerprints, setFingerprints] = useState<Record<string, HostFingerprints>>({});
@@ -994,6 +999,7 @@ export function App() {
   }, [view, initialize]);
 
   useEffect(() => {
+    if (stopped) return;
     void initialize();
     const onPageHide = () => {
       stopLifecycle();
@@ -1024,7 +1030,7 @@ export function App() {
       window.removeEventListener('hashchange', onHashChange);
       stopLifecycle();
     };
-  }, [apiClient, initialize, stopLifecycle, updateView]);
+  }, [apiClient, initialize, stopLifecycle, stopped, updateView]);
   const actions = useHostDetailActions({
     apiClient,
     hostsRef,
@@ -1052,8 +1058,16 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
+  if (stopped) {
+    return <main className="card s1"><h1>{t('程序已退出')}</h1><p>{t('可以关闭此页面。')}</p></main>;
+  }
+
   return (
     <WorkbenchLayout
+      onStopped={() => {
+        stopLifecycle();
+        setStopped(true);
+      }}
       view={view}
       hosts={hosts}
       results={results}

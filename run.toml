@@ -16,15 +16,15 @@ run = ["node", "scripts/run/setup.mjs"]
 
 [[actions]]
 id = "prod.web"
-name = "trial · 替换本目录试用实例，打开本地网页"
-desc = "启动前按需构建，默认使用真实 ~/.ssh 和应用数据目录（Windows 为 %LOCALAPPDATA%/WindowsSshLink，macOS 为 ~/Library/Application Support/ssh-easy-link，Linux 为 XDG 数据目录下的 ssh-easy-link）。仅替换同一程序路径和数据目录下的空闲试用实例。打开浏览器，检查首页后启动脚本退出，服务独立运行。输出进程号和本地地址，不输出令牌。SSH_EASY_LINK_HOME 和 SSH_EASY_LINK_DATA 分别覆盖两处路径。直呼 trial.mjs 可加 --hold 等待服务退出、--no-browser 禁止打开浏览器。"
+name = "trial · 启动或复用本目录试用实例，打开本地网页"
+desc = "启动前按需构建，默认使用真实 ~/.ssh 和应用数据目录（Windows 为 %LOCALAPPDATA%/WindowsSshLink，macOS 为 ~/Library/Application Support/ssh-easy-link，Linux 为 XDG 数据目录下的 ssh-easy-link）。同一路径和数据目录下，相同构建复用，构建变化仅在无任务且无页面时替换。请完成任务、保存内容后点击“退出程序”，或关完页面等待约 60 秒。打开浏览器，检查首页后启动脚本退出，服务独立运行。输出进程号和本地地址，不输出令牌。SSH_EASY_LINK_HOME 和 SSH_EASY_LINK_DATA 分别覆盖两处路径。直呼 trial.mjs 可加 --hold 等待服务退出、--no-browser 禁止打开浏览器。"
 kind = "open"
 run = ["npm", "--prefix", "ssh-easy-link", "run", "trial"]
 
 [[actions]]
 id = "prod.web.hold"
-name = "trial --hold · 替换本目录试用实例，等待网页服务退出"
-desc = "按需构建后打开浏览器并检查首页。默认使用真实 ~/.ssh 和系统应用数据目录。仅替换同一程序路径和数据目录下的空闲试用实例。SSH_EASY_LINK_HOME 和 SSH_EASY_LINK_DATA 分别覆盖两处路径。输出进程号和本地地址，不输出令牌。固定 --hold 等待服务退出，脚本收到 SIGINT 或 SIGTERM 会请求停止子进程。直呼 trial.mjs 还可加 --no-browser。"
+name = "trial --hold · 启动或复用本目录试用实例，等待网页服务退出"
+desc = "按需构建后打开浏览器并检查首页。默认使用真实 ~/.ssh 和系统应用数据目录。同一路径和数据目录下，相同构建复用，构建变化仅在无任务且无页面时替换。请完成任务、保存内容后点击“退出程序”，或关完页面等待约 60 秒。SSH_EASY_LINK_HOME 和 SSH_EASY_LINK_DATA 分别覆盖两处路径。输出进程号和本地地址，不输出令牌。固定 --hold 等待服务退出，Ctrl+C 或 SIGTERM 仅请求退出本次新建的实例，有任务时保留服务。复用时只结束等待。直呼 trial.mjs 还可加 --no-browser。"
 kind = "open"
 run = ["node", "ssh-easy-link/scripts/trial.mjs", "--hold"]
 

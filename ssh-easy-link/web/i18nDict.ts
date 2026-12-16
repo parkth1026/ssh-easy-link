@@ -65,6 +65,13 @@ export const EN_DICT: Readonly<Record<string, string>> = {
 
   '正在连接本机服务…': 'Connecting to local service…',
   '页面授权已失效': 'Session Authorization Expired',
+  '退出程序': 'Quit app',
+  '退出程序？': 'Quit the app?',
+  '此实例的所有页面都会断开，未保存的内容将丢失。系统 SSH 服务不会关闭。': 'All tabs connected to this instance will disconnect. Unsaved changes will be lost. The system SSH service will keep running.',
+  '正在执行任务，请完成后再退出。': 'A task is running. Wait for it to finish before quitting.',
+  '退出失败，请重试。': 'Could not quit. Try again.',
+  '程序已退出': 'App closed',
+  '可以关闭此页面。': 'You can close this tab.',
   '无法连接本机服务': 'Cannot Connect to Local Service',
   '重新检测': 'Retry Now',
   '正在尝试自动重连。': 'Attempting to reconnect automatically.',

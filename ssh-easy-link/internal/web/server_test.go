@@ -898,9 +898,10 @@ func TestM4LocalAndBackupRoutesAndEscapedFingerprint(t *testing.T) {
 
 func TestTrialReplacementScope(t *testing.T) {
 	dir := t.TempDir()
+	build := strings.Repeat("a", 64)
 	start := func(id string) *Server {
 		t.Helper()
-		srv, _, err := StartOrReuse(Config{DataDir: dir, trialID: id, Assets: testAssets()})
+		srv, _, err := StartOrReuse(Config{DataDir: dir, trialID: id, buildID: build, Assets: testAssets()})
 		if err != nil || srv == nil {
 			t.Fatalf("start %q: %v", id, err)
 		}
@@ -929,6 +930,16 @@ func TestTrialReplacementScope(t *testing.T) {
 	reject(normal, id)
 	reject(other, id)
 	reject(first, "one.0")
+	for _, target := range []struct {
+		srv *Server
+		pid int
+	}{{normal, os.Getpid()}, {other, os.Getpid()}, {first, os.Getpid() + 1}} {
+		body := map[string]any{"scope": first.scope, "pid": target.pid, "buildID": strings.Repeat("b", 64)}
+		resp, _ := apiCall(t, target.srv.origin, "POST", "/api/instance/launch", target.srv.token, body, nil)
+		if resp.StatusCode != 409 {
+			t.Fatal("unrelated launch accepted")
+		}
+	}
 	first.mu.Lock()
 	first.pending++
 	first.mu.Unlock()
@@ -936,6 +947,18 @@ func TestTrialReplacementScope(t *testing.T) {
 	first.mu.Lock()
 	first.pending--
 	first.mu.Unlock()
+	reject(first, id)
+	cfg := Config{DataDir: dir, trialID: "one", buildID: build}
+	if srv, u, err := StartOrReuse(cfg); srv != nil || u != first.URL() || err != nil {
+		t.Fatal("same build did not reuse")
+	}
+	build = strings.Repeat("b", 64)
+	cfg.buildID = build
+	first.handleSession(map[string]any{"id": "page", "action": "open"})
+	if _, _, err := StartOrReuse(cfg); err != errActive {
+		t.Fatal("active page not protected")
+	}
+	first.handleSession(map[string]any{"id": "page", "action": "close"})
 	next := start("one")
 	select {
 	case <-first.doneCh:
@@ -943,8 +966,110 @@ func TestTrialReplacementScope(t *testing.T) {
 		t.Fatal("old trial still running")
 	}
 	for _, srv := range []*Server{normal, other, next} {
-		if u, ok := probeExistingInstance(srv.recordPath, ""); !ok || u != srv.URL() {
+		if u, err := probeExistingInstance(srv.recordPath, Config{}); err != nil || u != srv.URL() {
 			t.Fatal("unrelated instance interrupted")
+		}
+	}
+}
+
+func TestTrialStopAndLaunchDuringTask(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), trialID: "fixture", buildID: strings.Repeat("a", 64)}
+	entered, release := make(chan struct{}), make(chan struct{})
+	cfg.Adapter = &recordingAdapter{reply: func(AdapterCall) engine.WebResponse {
+		close(entered)
+		<-release
+		return engine.WebJSON(200, map[string]bool{"ok": true})
+	}}
+	srv, _, err := StartOrReuse(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	stop := func(body string, want int) {
+		t.Helper()
+		resp, _ := apiCall(t, srv.origin, "POST", "/api/instance/stop", srv.token, body, nil)
+		if resp.StatusCode != want {
+			t.Fatalf("stop status %d, want %d", resp.StatusCode, want)
+		}
+	}
+	for _, raw := range []string{"", " ", "null", "[]", `{"force":true}`, "{}{}"} {
+		stop(raw, 400)
+	}
+	for _, headers := range []map[string]string{{"Origin": "https://example.invalid"}, {"Host": "example.invalid"}} {
+		resp, _ := apiCall(t, srv.origin, "POST", "/api/instance/stop", srv.token, "{}", headers)
+		if resp.StatusCode != 403 {
+			t.Fatal("invalid request accepted")
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		apiCall(t, srv.origin, "GET", "/api/hosts", srv.token, nil, nil)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("task did not start")
+	}
+	stop("{}", 409)
+	if _, u, err := StartOrReuse(cfg); err != nil || u != srv.URL() {
+		t.Fatal("busy same build not reused")
+	}
+	cfg.buildID = strings.Repeat("b", 64)
+	if _, _, err := StartOrReuse(cfg); err != errBusy {
+		t.Fatal("busy instance not protected")
+	}
+	unblock()
+	<-done
+	stop("{}", 200)
+	srv.Wait()
+	if _, err := os.Stat(srv.recordPath); !os.IsNotExist(err) {
+		t.Fatal("owner record remains")
+	}
+}
+
+func TestLegacyTrialNeverReceivesReplacementHeader(t *testing.T) {
+	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/instance/launch" || r.Header.Get("X-Replace-Trial") != "" {
+			t.Error("unsafe legacy probe")
+		}
+		w.WriteHeader(404)
+	}))
+	defer legacy.Close()
+	u, _ := url.Parse(legacy.URL)
+	port, _ := strconv.Atoi(u.Port())
+	path := filepath.Join(t.TempDir(), "owner.json")
+	if err := writeOwnerRecordAtomic(path, ownerRecord{Port: port, PID: 1, Token: strings.Repeat("a", 43)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := probeExistingInstance(path, Config{trialID: "one"}); err != errLegacy {
+		t.Fatal("legacy instance not detected")
+	}
+}
+
+func TestTrialPIDProbeDoesNotKeepServiceAlive(t *testing.T) {
+	srv, _, _ := startTestServer(t, func(cfg *Config) {
+		cfg.trialID = "fixture"
+		cfg.buildID = strings.Repeat("a", 64)
+		cfg.IdleTimeout = 350 * time.Millisecond
+	})
+	ticker := time.NewTicker(75 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case <-srv.doneCh:
+			return
+		case <-deadline:
+			t.Fatal("PID checks kept service alive")
+		case <-ticker.C:
+			req, _ := http.NewRequest("GET", srv.origin+"/api/instance/trial", nil)
+			req.Header.Set("X-Token", srv.token)
+			if resp, err := probeHTTPClient.Do(req); err == nil {
+				resp.Body.Close()
+			}
 		}
 	}
 }

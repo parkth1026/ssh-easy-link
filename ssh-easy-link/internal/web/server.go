@@ -40,6 +40,8 @@ const (
 
 type Config struct {
 	trialID      string
+	buildID      string
+	scope        string
 	DataDir      string
 	Adapter      Adapter
 	Assets       fs.FS
@@ -72,6 +74,8 @@ func (w *sessionWatcher) cancel() {
 
 type Server struct {
 	trialID       string
+	buildID       string
+	scope         string
 	port          int
 	token         string
 	origin        string
@@ -123,10 +127,32 @@ func Run(out io.Writer) int {
 		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = resolved
 		}
+		f, err := os.Open(exe)
+		if err != nil {
+			return 1
+		}
+		hash := sha256.New()
+		_, err = io.Copy(hash, f)
+		f.Close()
+		if err != nil {
+			return 1
+		}
+		cfg.buildID = hex.EncodeToString(hash.Sum(nil))
 		cfg.trialID = fmt.Sprintf("%x", sha256.Sum256([]byte(exe)))
 	}
 	srv, reusedURL, err := StartOrReuse(cfg)
 	if err != nil {
+		if cfg.trialID != "" {
+			switch err {
+			case errBusy:
+				return 21
+			case errActive:
+				return 22
+			case errLegacy:
+				return 23
+			}
+			return 1
+		}
 		fmt.Fprintln(os.Stderr, err.Error())
 		return 1
 	}
@@ -178,6 +204,17 @@ func StartOrReuse(cfg Config) (*Server, string, error) {
 	if err := engine.PreparePrivateDir(instanceDir); err != nil {
 		return nil, "", err
 	}
+	if cfg.trialID != "" {
+		dir, err := filepath.Abs(instanceDir)
+		if err != nil {
+			return nil, "", err
+		}
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return nil, "", err
+		}
+		cfg.scope = fmt.Sprintf("%x", sha256.Sum256([]byte(dir)))
+	}
 	lockPath := filepath.Join(instanceDir, "owner.lock")
 	recordPath := filepath.Join(instanceDir, "owner.json")
 
@@ -188,7 +225,11 @@ func StartOrReuse(cfg Config) (*Server, string, error) {
 	if !acquired {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			if reusedURL, ok := probeExistingInstance(recordPath, cfg.trialID); ok {
+			reusedURL, probeErr := probeExistingInstance(recordPath, cfg)
+			if probeErr != nil {
+				return nil, "", probeErr
+			}
+			if reusedURL != "" {
 				if err := cfg.OpenBrowser(reusedURL); err != nil {
 					return nil, "", err
 				}
@@ -239,6 +280,8 @@ func startOwned(cfg Config, recordPath string, releaseLock func()) (*Server, err
 
 	s := &Server{
 		trialID:      cfg.trialID,
+		buildID:      cfg.buildID,
+		scope:        cfg.scope,
 		port:         port,
 		token:        token,
 		origin:       origin,
@@ -365,6 +408,7 @@ func (s *Server) scheduleIdleLocked() {
 	}
 	remaining := s.idleSince.Add(s.idleTimeout).Sub(now)
 	if remaining <= 0 {
+		s.stopped = true
 		go s.Stop()
 		return
 	}
@@ -377,9 +421,7 @@ func (s *Server) onIdleTimer() {
 	s.scheduleIdleLocked()
 }
 
-func (s *Server) touchLaunch() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Server) touchLaunchLocked() {
 	if len(s.sessions) == 0 {
 		s.idleSince = time.Now()
 	}
@@ -540,7 +582,7 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost || r.Method == http.MethodDelete {
 		rc := http.NewResponseController(w)
 		_ = rc.SetReadDeadline(time.Now().Add(10 * time.Second))
-		parsed, ok := readJSONObject(r.Body)
+		parsed, ok := readJSONObject(r.Body, escapedPath != "/api/instance/stop")
 		_ = rc.SetReadDeadline(time.Time{})
 		if !ok {
 			writeWebResponse(w, engine.WebError(400, "INVALID_FIELD", "请求字段不正确。", nil))
@@ -550,37 +592,9 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch escapedPath {
-	case "/api/instance":
-		switch r.Method {
-		case http.MethodGet, http.MethodPost:
-			if r.Method == http.MethodPost {
-				if id := r.Header.Get("X-Replace-Trial"); id != "" {
-					s.mu.Lock()
-					allowed := s.trialID != "" && id == s.trialID+"."+strconv.Itoa(os.Getpid()) && s.pending == 0 && !s.stopped
-					if allowed {
-						s.stopped = true
-					}
-					s.mu.Unlock()
-					if !allowed {
-						w.WriteHeader(http.StatusConflict)
-						return
-					}
-					w.WriteHeader(http.StatusNoContent)
-					go s.Stop()
-					return
-				}
-				s.touchLaunch()
-			}
-			writeWebResponse(w, engine.WebJSON(200, map[string]any{
-				"ready":   true,
-				"address": loopbackHost,
-				"port":    s.port,
-			}))
-			return
-		default:
-			writeWebResponse(w, engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil))
-			return
-		}
+	case "/api/instance", "/api/instance/launch", "/api/instance/stop", "/api/instance/trial":
+		writeWebResponse(w, s.instanceRequest(r, body))
+		return
 	case "/api/session":
 		if r.Method != http.MethodPost {
 			writeWebResponse(w, engine.WebError(404, "NOT_FOUND", "没有这个接口。", nil))
@@ -661,9 +675,9 @@ func tokenMatches(supplied, expected string) bool {
 	return len(supplied) == len(expected) && subtle.ConstantTimeCompare([]byte(supplied), []byte(expected)) == 1
 }
 
-func readJSONObject(r io.Reader) (map[string]any, bool) {
+func readJSONObject(r io.Reader, allowEmpty bool) (map[string]any, bool) {
 	if r == nil {
-		return map[string]any{}, true
+		return map[string]any{}, allowEmpty
 	}
 	raw, err := io.ReadAll(io.LimitReader(r, maxJSONBodyBytes+1))
 	defer clear(raw)
@@ -671,7 +685,7 @@ func readJSONObject(r io.Reader) (map[string]any, bool) {
 		return nil, false
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return map[string]any{}, true
+		return map[string]any{}, allowEmpty
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	var val any
@@ -1084,54 +1098,82 @@ var probeHTTPClient = &http.Client{
 	},
 }
 
-func probeExistingInstance(recordPath, trialID string) (string, bool) {
+func probeExistingInstance(recordPath string, cfg Config) (string, error) {
 	f, err := openRegularNoFollow(recordPath)
 	if err != nil {
-		return "", false
+		return "", nil
 	}
 	info, statErr := f.Stat()
 	if statErr != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
 		_ = f.Close()
-		return "", false
+		return "", nil
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(f, 4097))
 	_ = f.Close()
 	if readErr != nil || len(raw) > 4096 {
-		return "", false
+		return "", nil
 	}
 	var rec ownerRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
-		return "", false
+		return "", nil
 	}
 	if rec.Port < 1 || rec.Port > 65535 || !validInstanceToken(rec.Token) {
-		return "", false
+		return "", nil
 	}
 	origin := "http://" + net.JoinHostPort(loopbackHost, strconv.Itoa(rec.Port))
-	req, err := http.NewRequest(http.MethodPost, origin+"/api/instance", bytes.NewReader([]byte("{}")))
+	endpoint := origin + "/api/instance"
+	body := []byte("{}")
+	if cfg.trialID != "" {
+		if rec.PID <= 0 {
+			return "", nil
+		}
+		endpoint += "/launch"
+		body, _ = json.Marshal(map[string]any{"scope": cfg.scope, "pid": rec.PID, "buildID": cfg.buildID})
+	}
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", false
+		return "", nil
 	}
 	req.Header.Set("X-Token", rec.Token)
-	if trialID != "" {
-		req.Header.Set("X-Replace-Trial", trialID+"."+strconv.Itoa(rec.PID))
-	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := probeHTTPClient.Do(req)
 	if err != nil {
-		return "", false
+		return "", nil
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 	}()
-	if trialID != "" || resp.StatusCode != http.StatusOK {
-		return "", false
+	if cfg.trialID != "" && resp.StatusCode == 404 {
+		return "", errLegacy
 	}
 	var ack struct {
-		Ready bool `json:"ready"`
+		Ready    bool
+		Decision string
+		PID      int
+		Scope    string
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&ack); err != nil || !ack.Ready {
-		return "", false
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&ack) != nil {
+		return "", nil
 	}
-	return fmt.Sprintf("%s/#t=%s", origin, rec.Token), true
+	if cfg.trialID != "" {
+		if ack.PID != rec.PID || ack.Scope != cfg.scope {
+			return "", nil
+		}
+		switch ack.Decision {
+		case "busy":
+			return "", errBusy
+		case "active":
+			return "", errActive
+		case "reuse":
+		default:
+			return "", nil
+		}
+	} else if !ack.Ready {
+		return "", nil
+	}
+	if resp.StatusCode != 200 {
+		return "", nil
+	}
+	return fmt.Sprintf("%s/#t=%s", origin, rec.Token), nil
 }

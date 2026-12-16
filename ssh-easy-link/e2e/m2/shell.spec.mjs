@@ -95,6 +95,9 @@ test('AC-001 无参数启动回环服务、令牌片段抹去、同实例再次�
 test('AC-001 每条 M2 API 缺令牌或错令牌时拒绝，不调用引擎', async ({app, request}) => {
   const alias = encodeURIComponent(ALIASES.ok);
   const requests = [
+    {method: 'POST', path: '/api/instance/stop', data: {}},
+    {method: 'POST', path: '/api/instance/launch', data: {}},
+    {method: 'GET', path: '/api/instance/trial'},
     {method: 'GET', path: hostsPath},
     {method: 'GET', path: '/api/me/key'},
     {method: 'POST', path: hostsPath + '/quick-check', data: {}},
@@ -291,4 +294,38 @@ test('AC-001 最后一页断开满 60 秒退出，仍有页签时保持服务', 
   await exited;
   expect(exitedAt - lastClosedAt).toBeGreaterThanOrEqual(60_000);
   expect(exitedAt - lastClosedAt).toBeLessThan(65_000);
+});
+
+test('退出程序默认取消，忙时保留页面，成功后停止重连并清除授权', async ({page, app}) => {
+  await app.open(page);
+  const quit = page.getByRole('button', { name: '退出程序' });
+  await quit.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('系统 SSH 服务不会关闭');
+  await expect(dialog.getByRole('button', {name: '取消'})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({width: 700, height: 800});
+  await quit.click();
+  let attempts = 0;
+  await page.route('**/api/instance/stop', async route => {
+    if (++attempts === 1) return route.fulfill({status: 409, json: {}});
+    const response = await route.fetch();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fulfill({response});
+  });
+  const confirm = dialog.getByRole('button', {name: '退出程序'});
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('正在执行任务');
+  await expect(currentList(page)).toBeVisible();
+  let reconnects = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/session') reconnects++;
+  });
+  await confirm.click();
+  await expect(page.getByRole('heading', {name: '程序已退出'})).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('ssh-easy-link.session-token') === null)).toBe(true);
+  await page.waitForTimeout(1200);
+  expect(reconnects).toBe(0);
+  expect(attempts).toBe(2);
 });

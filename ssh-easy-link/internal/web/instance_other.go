@@ -35,7 +35,6 @@ func tryLockInstance(lockPath string) (func(), bool, error) {
 			return
 		}
 		released = true
-		_ = os.Remove(lockPath)
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}

@@ -168,63 +168,62 @@ test('POST /api/hosts/<中文别名>/terminal 真实拉起系统 ssh 并连向�
   }
 });
 
-test('scripts/trial.mjs 在沙箱模式下自动增量构建、完成回环首页 HTTP 200 探活并输出就绪 JSON', async () => {
+test('scripts/trial.mjs 同构建并发复用真实进程，只有创建者能用中断退出程序', async () => {
   const { sandbox, PACKAGE } = await import('./helpers.mjs');
   const { spawn } = await import('node:child_process');
   const box = sandbox('');
-  let launchedPid = null;
-  let childExitPromise = null;
-  try {
-    const trialScript = path.join(PACKAGE, 'scripts', 'trial.mjs');
-    const child = spawn(process.execPath, [trialScript, '--no-browser', '--hold'], {
-      cwd: PACKAGE,
-      env: box.env,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+  const children = [];
+  function launch(hold) {
+    const args = hold ? ['--input-type=module', '-e', `
+      process.once('message', signal => { process.disconnect(); process.emit(signal); });
+      await import('./scripts/trial.mjs');
+    `, '--', '--hold', '--no-browser'] : ['scripts/trial.mjs', '--no-browser'];
+    const child = spawn(process.execPath, args, {
+      cwd: PACKAGE, env: box.env, windowsHide: true,
+      stdio: hold ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
     });
+    const exit = new Promise(resolve => child.once('close', resolve));
+    children.push({child, exit});
     let output = '';
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
-    childExitPromise = new Promise(resolve => child.on('close', resolve));
-    const readyJson = await waitFor(
-      new Promise((resolve, reject) => {
-        let buf = '';
-        child.stdout.setEncoding('utf8');
-        child.stdout.on('data', chunk => {
-          buf += chunk;
-          for (const line of buf.split(/\r?\n/)) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-              resolve(JSON.parse(trimmed));
-              return;
-            }
-          }
-        });
-        child.on('error', reject);
-      }),
-      15_000,
-      'scripts/trial.mjs 未在 15 秒内输出就绪 JSON',
-    );
-    launchedPid = readyJson.pid;
-    expect(readyJson.ready).toBe(true);
-    expect('url' in readyJson).toBe(false);
-
-    const probe = await fetch(`${readyJson.origin}/`);
-    expect(probe.status).toBe(200);
-    try {
-      process.kill(launchedPid);
-    } catch {}
-    child.kill();
-    await waitFor(childExitPromise, 5_000, 'trial.mjs --hold 退出超时');
-    expect(output.includes('#t=')).toBe(false);
+    let errors = '';
+    child.stderr.on('data', chunk => { errors += chunk; });
+    const ready = new Promise((resolve, reject) => {
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        output += chunk;
+        if (!output.includes('\n')) return;
+        try { resolve(JSON.parse(output)); } catch { reject(new Error('就绪格式错误')); }
+      });
+      child.once('close', () => reject(new Error('启动器提前退出')));
+    });
+    return {
+      ready: waitFor(ready, 15_000, '未收到就绪信息'),
+      async finish(signal) {
+        if (signal) child.send(signal);
+        expect(await waitFor(exit, 5000, '启动器未退出')).toBe(0);
+        expect(errors === '' && !output.includes('#t=')).toBe(true);
+      },
+    };
+  }
+  try {
+    const owner = launch(true);
+    const first = await owner.ready;
+    const dir = fs.readdirSync(box.data).find(name => name.startsWith('web-instance-'));
+    const record = path.join(box.data, dir, 'owner.json');
+    const { pid, port } = JSON.parse(fs.readFileSync(record, 'utf8'));
+    expect(first).toEqual({ready: true, pid, origin: 'http://127.0.0.1:' + port});
+    const reused = launch(true);
+    const detached = launch(false);
+    const results = await Promise.all([reused.ready, detached.ready]);
+    for (const result of results) expect(result).toEqual(first);
+    await detached.finish();
+    await reused.finish('SIGINT');
+    expect((await fetch(first.origin, {redirect: 'error'})).status).toBe(200);
+    await owner.finish('SIGTERM');
+    expect(fs.existsSync(record)).toBe(false);
   } finally {
-    if (launchedPid) {
-      try {
-        process.kill(launchedPid);
-      } catch {}
-    }
-    if (childExitPromise) {
-      await childExitPromise.catch(() => {});
-    }
+    for (const {child} of children) if (child.connected) child.send('SIGTERM');
+    await Promise.all(children.map(({exit}) => exit));
     box.cleanup();
   }
 });
@@ -266,6 +265,9 @@ test('所有 M2 API 均校验 X-Token 与 Host/Origin，未授权请求返回 40
     ['GET', '/api/me/key', undefined],
     ['GET', '/api/instance', undefined],
     ['POST', '/api/instance', {}],
+    ['POST', '/api/instance/stop', {}],
+    ['GET', '/api/instance/trial', undefined],
+    ['POST', '/api/instance/launch', {}],
     ['POST', '/api/session', { id: 's1', action: 'open' }],
     ['GET', '/api/session/watch?id=s1', undefined],
     ['POST', '/api/hosts/quick-check', {}],
@@ -384,3 +386,63 @@ test('最后一个会话断开满 60 秒后进程自动退出并清理 owner.jso
   expect(elapsed).toBeLessThan(65_000);
   expect(fs.existsSync(ownerJson)).toBe(false);
 }, 100_000);
+
+test('trial.mjs 同路径不同构建保护页面，关闭后替换空闲实例', async () => {
+  const { ensureBuiltExe, sandbox } = await import('./helpers.mjs');
+  const { spawn } = await import('node:child_process');
+  const box = sandbox('');
+  const exe = path.join(box.root, 'trial.exe');
+  const env = { ...box.env, SSH_EASY_LINK_TRIAL: '1', SSH_EASY_LINK_NO_BROWSER: '1' };
+  const instances = [];
+  function launch() {
+    const child = spawn(exe, [], {env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']});
+    const exit = new Promise(resolve => child.once('close', resolve));
+    const ready = new Promise(resolve => {
+      let data = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        data += chunk;
+        if (data.includes('\n')) resolve(new URL(data.trim()));
+      });
+      child.once('close', () => resolve(null));
+    });
+    const instance = {child, ready, exit};
+    instances.push(instance);
+    return instance;
+  }
+  async function post(url, endpoint, body) {
+    const response = await fetch(url.origin + endpoint, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000),
+      headers: {'X-Token': url.hash.slice(3), 'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    return response.status;
+  }
+  try {
+    fs.copyFileSync(ensureBuiltExe(), exe);
+    const first = launch();
+    const url = await waitFor(first.ready, 10000, '旧构建未启动');
+    expect(await post(url, '/api/session', {id: 'draft', action: 'open'})).toBe(200);
+    fs.renameSync(exe, path.join(box.root, 'old.exe'));
+    fs.copyFileSync(ensureBuiltExe(), exe);
+    fs.appendFileSync(exe, 'fixture-build-2');
+    const blocked = launch();
+    expect(await waitFor(blocked.exit, 10000, '活跃页面未阻止替换')).toBe(22);
+    expect(await post(url, '/api/session', {id: 'draft', action: 'close'})).toBe(200);
+    const next = launch();
+    const nextURL = await waitFor(next.ready, 10000, '新构建未启动');
+    expect(nextURL !== null && nextURL.hash !== url.hash).toBe(true);
+    expect(await waitFor(first.exit, 5000, '旧构建未退出')).toBe(0);
+    expect(await post(nextURL, '/api/instance/stop', {})).toBe(200);
+    expect(await waitFor(next.exit, 5000, '新构建未退出')).toBe(0);
+  } finally {
+    for (const {child, ready, exit} of instances) {
+      if (child.exitCode === null) {
+        const url = await ready;
+        if (url) await post(url, '/api/instance/stop', {}).catch(() => {});
+      }
+      await exit;
+    }
+    box.cleanup();
+  }
+});
