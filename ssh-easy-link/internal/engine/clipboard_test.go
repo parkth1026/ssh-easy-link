@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -387,10 +388,10 @@ func TestFakeClipboardSandboxHook(t *testing.T) {
 func TestWriteBootstrapToNativeOmitsExcludeMonitorMarkerAndReportsBusyProcess(t *testing.T) {
 	f := newFakeClipboard(t, nil, 0)
 	boot, errResp := BuildBootstrap("windows", 22)
-	if errResp != nil {
+	if errResp != nil || len(boot.Steps) == 0 {
 		t.Fatalf("BuildBootstrap failed: %+v", errResp)
 	}
-	written, openFailed, proc := WriteClipboardToNative(boot.Text, BootstrapClipboardFormats, f, noDelay)
+	written, openFailed, proc := WriteClipboardToNative(boot.Steps[0].Text, BootstrapClipboardFormats, f, noDelay)
 	if !written || openFailed || proc != "" {
 		t.Fatalf("WriteClipboardToNative = (%v, %v, %q), want (true, false, \"\")", written, openFailed, proc)
 	}
@@ -410,7 +411,7 @@ func TestWriteBootstrapToNativeOmitsExcludeMonitorMarkerAndReportsBusyProcess(t 
 	busyFake.ownerProcess = "rdpclip.exe"
 	var out bytes.Buffer
 	reqRaw, _ := marshal(map[string]any{
-		"text":    boot.Text,
+		"text":    boot.Steps[0].Text,
 		"purpose": "bootstrap",
 		"formats": BootstrapClipboardFormats,
 	})
@@ -425,7 +426,7 @@ func TestClipboardBusyProcessEnvOverridesFakeAndFinal(t *testing.T) {
 	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD", rec)
 	t.Setenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS", "UU远程.exe")
 
-	ack, errResp := WriteBootstrapClipboard("windows", 2222)
+	ack, errResp := WriteBootstrapClipboard("windows", 2222, "")
 	if errResp != nil {
 		t.Fatalf("WriteBootstrapClipboard unexpected error: %+v", errResp)
 	}
@@ -436,7 +437,59 @@ func TestClipboardBusyProcessEnvOverridesFakeAndFinal(t *testing.T) {
 		t.Fatalf("clipboard log must not be written when busy, stat err = %v", err)
 	}
 
-	if _, macErr := WriteBootstrapClipboard("macos", 22); macErr == nil || macErr.Status != 400 {
+	if _, macErr := WriteBootstrapClipboard("macos", 22, ""); macErr == nil || macErr.Status != 400 {
 		t.Fatalf("macos bootstrap clipboard must return 400, got %+v", macErr)
+	}
+}
+
+func TestWriteBootstrapClipboardSelectsStepAndRejectsUnknown(t *testing.T) {
+	rec := filepath.Join(t.TempDir(), "clipboard.jsonl")
+	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD", rec)
+	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD_FAIL", "")
+	t.Setenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS", "")
+
+	win, errResp := BuildBootstrap("windows", 22)
+	if errResp != nil || len(win.Steps) != 2 {
+		t.Fatalf("BuildBootstrap windows = %+v err=%+v", win, errResp)
+	}
+	lin, linErr := BuildBootstrap("linux", 22)
+	if linErr != nil || len(lin.Steps) != 1 {
+		t.Fatalf("BuildBootstrap linux = %+v err=%+v", lin, linErr)
+	}
+
+	if ack, errResp := WriteBootstrapClipboard("windows", 22, ""); errResp != nil || !ack.OK {
+		t.Fatalf("default step clipboard ack=%+v err=%+v", ack, errResp)
+	}
+	if ack, errResp := WriteBootstrapClipboard("windows", 22, BootstrapStepConfig); errResp != nil || !ack.OK {
+		t.Fatalf("config step clipboard ack=%+v err=%+v", ack, errResp)
+	}
+	if ack, errResp := WriteBootstrapClipboard("linux", 22, BootstrapStepSetup); errResp != nil || !ack.OK {
+		t.Fatalf("setup step clipboard ack=%+v err=%+v", ack, errResp)
+	}
+
+	if _, unknownErr := WriteBootstrapClipboard("windows", 22, "bogus"); unknownErr == nil || unknownErr.Status != 400 || !strings.Contains(string(unknownErr.Body), `"step"`) {
+		t.Fatalf("unknown step must return 400 with step field, got %+v", unknownErr)
+	}
+	if _, crossOS := WriteBootstrapClipboard("linux", 22, BootstrapStepConfig); crossOS == nil || crossOS.Status != 400 || !strings.Contains(string(crossOS.Body), `"step"`) {
+		t.Fatalf("unknown step for linux must return 400 with step field, got %+v", crossOS)
+	}
+
+	raw, err := os.ReadFile(rec)
+	if err != nil {
+		t.Fatalf("read clipboard log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("clipboard writes = %d, want 3:\n%s", len(lines), string(raw))
+	}
+	want := []string{win.Steps[0].Text, win.Steps[1].Text, lin.Steps[0].Text}
+	for i, line := range lines {
+		var wire clipboardWire
+		if err := json.Unmarshal([]byte(line), &wire); err != nil {
+			t.Fatalf("unmarshal line %d: %v", i, err)
+		}
+		if wire.Purpose != "bootstrap" || wire.Text != want[i] || !slices.Equal(wire.Formats, BootstrapClipboardFormats) {
+			t.Fatalf("clipboard write %d = %+v, want bootstrap text %q", i, wire, want[i])
+		}
 	}
 }

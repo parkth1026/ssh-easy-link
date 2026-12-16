@@ -85,10 +85,22 @@ function defaultBootstrap(targetOs, port) {
   }
   if (targetOs === 'linux') {
     const text = `sudo sh -c "systemctl enable --now ssh && echo port=${port} && hostname -I && whoami"`;
-    return { kind: 'command', shell: 'linux', text, length: text.length };
+    return {
+      kind: 'command',
+      shell: 'linux',
+      steps: [{ id: 'setup', label: '安装并开启 SSH', text, length: text.length }],
+    };
   }
-  const text = `powershell -nop -ep Bypass -c "sv p ${port};Write-Host ('【已就绪】地址: ${TARGET_IP} 账号: '+[Environment]::UserName) -f 10"`;
-  return { kind: 'command', shell: 'windows', text, length: text.length };
+  const install = `powershell -nop -ep Bypass -c "Write-Host 'Install OpenSSH (fixture)'"`;
+  const config = `powershell -nop -ep Bypass -c "sv p ${port};Write-Host ('【已就绪】地址: ${TARGET_IP} 账号: '+[Environment]::UserName) -f 10"`;
+  return {
+    kind: 'command',
+    shell: 'windows',
+    steps: [
+      { id: 'install', label: '安装 OpenSSH', text: install, length: install.length },
+      { id: 'config', label: '配置并开启 SSH', text: config, length: config.length },
+    ],
+  };
 }
 
 function defaultRepairPlan() {
@@ -322,11 +334,27 @@ export const test = base.extend({
           const targetOs = String(body.os ?? 'windows');
           const port = Number(body.port ?? 22);
           const boot = await fake.getBootstrap({ body: { os: targetOs, port } });
+          const steps = Array.isArray(boot.steps) ? boot.steps : [];
+          const requestedStep = typeof body.step === 'string' ? body.step : '';
+          const selected = requestedStep === '' ? steps[0] : steps.find(item => item.id === requestedStep);
+          if (!selected) {
+            return {
+              status: 400,
+              body: {
+                error: {
+                  code: 'INVALID_FIELD',
+                  message: '未知的引导步骤。',
+                  fields: { step: '未知的引导步骤。' },
+                },
+              },
+            };
+          }
           clipboardCalls.push({
             purpose: 'bootstrap',
             os: targetOs,
             port,
-            text: boot.text ?? '',
+            step: selected.id,
+            text: selected.text,
             formats: payload.formats?.length ? payload.formats : clone(BOOTSTRAP_FORMATS),
           });
           return { ok: true };

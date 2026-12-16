@@ -6,11 +6,17 @@ export type HostOS = 'windows' | 'macos' | 'linux' | null;
 
 export type PairOS = 'windows' | 'macos' | 'linux';
 
+export interface BootstrapStep {
+  id: string;
+  label: string;
+  text: string;
+  length: number;
+}
+
 export interface BootstrapInfo {
   kind: 'command' | 'manual';
   shell: PairOS;
-  text?: string;
-  length?: number;
+  steps?: BootstrapStep[];
 }
 
 export type ProbeNotReadyReason = 'PORT_CLOSED' | 'NOT_SSH' | 'PASSWORD_DISABLED';

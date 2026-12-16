@@ -14,7 +14,7 @@ test('AC-006 P1 引导命令复制遇到剪贴板被占用：提示占用进程�
   const remoteCard = page.getByRole('region', { name: '对方电脑操作' });
   await expect(remoteCard).toBeVisible();
 
-  await remoteCard.getByRole('button', { name: '复制命令', exact: true }).click();
+  await remoteCard.getByRole('button', { name: '复制命令 安装 OpenSSH', exact: true }).click();
 
   await expect(remoteCard).toContainText('rdpclip.exe');
   const manualBox = remoteCard.getByRole('textbox', { name: /手动复制/ });

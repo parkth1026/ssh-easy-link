@@ -79,7 +79,8 @@ func (engineAdapter) Dispatch(call AdapterCall) engine.WebResponse {
 			if p, ok := engine.ParseBodyPort(call.Body["port"]); ok {
 				portNum = p
 			}
-			ack, errResp := engine.WriteBootstrapClipboard(osVal, portNum)
+			stepVal, _ := call.Body["step"].(string)
+			ack, errResp := engine.WriteBootstrapClipboard(osVal, portNum, stepVal)
 			if errResp != nil {
 				return *errResp
 			}

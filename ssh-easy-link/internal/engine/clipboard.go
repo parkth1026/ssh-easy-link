@@ -276,7 +276,7 @@ func WriteFinalClipboard(text, purpose string, formats []string) ActionAck {
 	return writeClipboardWith(text, "final", formats, launchClipboardWorkerResult)
 }
 
-func WriteBootstrapClipboard(targetOS string, port int) (ActionAck, *WebResponse) {
+func WriteBootstrapClipboard(targetOS string, port int, step string) (ActionAck, *WebResponse) {
 	if targetOS != "windows" && targetOS != "linux" {
 		res := WebInvalid("os", "不支持为该系统生成引导复制命令。")
 		return ActionAck{}, &res
@@ -285,11 +285,34 @@ func WriteBootstrapClipboard(targetOS string, port int) (ActionAck, *WebResponse
 	if errResp != nil {
 		return ActionAck{}, errResp
 	}
-	if boot.Kind != "command" || boot.Text == "" {
+	if boot.Kind != "command" || len(boot.Steps) == 0 {
 		res := WebInvalid("os", "不支持为该系统生成引导复制命令。")
 		return ActionAck{}, &res
 	}
-	return writeClipboardWith(boot.Text, "bootstrap", BootstrapClipboardFormats, launchClipboardWorkerResult), nil
+	if !ValidBootstrapStep(targetOS, step) {
+		res := WebInvalid("step", "未知的引导步骤。")
+		return ActionAck{}, &res
+	}
+	selected := boot.Steps[0]
+	if step != "" {
+		found := false
+		for _, item := range boot.Steps {
+			if item.ID == step {
+				selected = item
+				found = true
+				break
+			}
+		}
+		if !found {
+			res := WebInvalid("step", "未知的引导步骤。")
+			return ActionAck{}, &res
+		}
+	}
+	if selected.Text == "" {
+		res := WebInvalid("os", "不支持为该系统生成引导复制命令。")
+		return ActionAck{}, &res
+	}
+	return writeClipboardWith(selected.Text, "bootstrap", BootstrapClipboardFormats, launchClipboardWorkerResult), nil
 }
 
 func writeFinalClipboardWith(text, purpose string, formats []string, launch func(clipboardWire) (bool, error)) ActionAck {

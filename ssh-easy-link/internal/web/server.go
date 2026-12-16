@@ -758,7 +758,7 @@ func matchClipboardRoute(method, escapedPath string, body map[string]any) (*Adap
 			return invalidRouteField("text", "引导剪贴板由引擎自填命令，不接受外部文本。")
 		}
 		for k := range body {
-			if k != "purpose" && k != "os" && k != "port" {
+			if k != "purpose" && k != "os" && k != "port" && k != "step" {
 				return invalidRouteField(k, "这个操作不接受该字段。")
 			}
 		}
@@ -774,11 +774,22 @@ func matchClipboardRoute(method, escapedPath string, body map[string]any) (*Adap
 			}
 			portNum = parsedPort
 		}
+		stepVal := ""
+		if rawStep, hasStep := body["step"]; hasStep {
+			parsedStep, stepOK := rawStep.(string)
+			if !stepOK {
+				return invalidRouteField("step", "未知的引导步骤。")
+			}
+			if !engine.ValidBootstrapStep(osVal, parsedStep) {
+				return invalidRouteField("step", "未知的引导步骤。")
+			}
+			stepVal = parsedStep
+		}
 		return &AdapterCall{
 			Op:      OpWriteClipboard,
 			Method:  method,
 			Path:    escapedPath,
-			Body:    map[string]any{"purpose": "bootstrap", "os": osVal, "port": portNum},
+			Body:    map[string]any{"purpose": "bootstrap", "os": osVal, "port": portNum, "step": stepVal},
 			Purpose: "bootstrap",
 		}, nil
 	default:

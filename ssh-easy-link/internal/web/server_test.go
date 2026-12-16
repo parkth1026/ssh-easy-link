@@ -17,6 +17,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode/utf16"
 
 	"ssh-easy-link/internal/engine"
 )
@@ -312,6 +313,10 @@ func TestRouteValidationAndEscapedPathForwarding(t *testing.T) {
 		{http.MethodPost, "/api/hosts/office/repair", map[string]any{"apply": false, "password": "secret"}, http.StatusBadRequest},
 		{http.MethodPost, "/api/clipboard", map[string]any{"text": "x", "purpose": "bootstrap"}, http.StatusBadRequest},
 		{http.MethodPost, "/api/clipboard", map[string]any{"os": "macos", "port": 22, "purpose": "bootstrap"}, http.StatusBadRequest},
+		{http.MethodPost, "/api/clipboard", map[string]any{"purpose": "bootstrap", "os": "windows", "port": 22, "step": "bogus"}, http.StatusBadRequest},
+		{http.MethodPost, "/api/clipboard", map[string]any{"purpose": "bootstrap", "os": "linux", "port": 22, "step": "config"}, http.StatusBadRequest},
+		{http.MethodPost, "/api/clipboard", map[string]any{"purpose": "bootstrap", "os": "windows", "port": 22, "step": 1}, http.StatusBadRequest},
+		{http.MethodPost, "/api/clipboard", map[string]any{"purpose": "bootstrap", "os": "windows", "port": 22, "extra": 1}, http.StatusBadRequest},
 		{http.MethodPost, "/api/hosts/bad%2Falias/test", map[string]any{}, http.StatusBadRequest},
 		{http.MethodPost, "/api/hosts/office/test", "[]", http.StatusBadRequest},
 		{http.MethodPost, "/api/pair/link", map[string]any{}, http.StatusBadRequest},
@@ -656,8 +661,9 @@ func TestM3PairingAndBootstrapRoutesForwardToAdapter(t *testing.T) {
 
 	r3, _ := apiCall(t, baseURL, http.MethodPost, "/api/clipboard", tok, map[string]any{
 		"purpose": "bootstrap",
-		"os":      "linux",
+		"os":      "windows",
 		"port":    22,
+		"step":    "config",
 	}, nil)
 	if r3.StatusCode != http.StatusOK {
 		t.Fatalf("POST /api/clipboard bootstrap status=%d", r3.StatusCode)
@@ -700,7 +706,7 @@ func TestM3PairingAndBootstrapRoutesForwardToAdapter(t *testing.T) {
 	if calls[1].Op != OpProbeReady || calls[1].Body["ip"] != "192.0.2.20" || calls[1].Body["port"] != 2222 {
 		t.Fatalf("call[1] = %+v", calls[1])
 	}
-	if calls[2].Op != OpWriteClipboard || calls[2].Purpose != "bootstrap" || calls[2].Text != nil || calls[2].Formats != nil {
+	if calls[2].Op != OpWriteClipboard || calls[2].Purpose != "bootstrap" || calls[2].Text != nil || calls[2].Formats != nil || calls[2].Body["step"] != "config" {
 		t.Fatalf("call[2] = %+v", calls[2])
 	}
 	if calls[3].Op != OpPairLink || calls[3].Body["alias"] != "办公室新电脑" || calls[3].Body["fingerprint"] != fp {
@@ -711,6 +717,124 @@ func TestM3PairingAndBootstrapRoutesForwardToAdapter(t *testing.T) {
 	}
 	if calls[5].Op != OpChangeHost || calls[5].Action != "repair" || calls[5].Alias != "office" {
 		t.Fatalf("call[5] = %+v", calls[5])
+	}
+}
+
+func TestBootstrapStepsPayloadAndClipboardStepSelection(t *testing.T) {
+	clipLog := filepath.Join(t.TempDir(), "clipboard.jsonl")
+	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD", clipLog)
+	t.Setenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS", "")
+
+	srv, _, _ := startTestServer(t, func(cfg *Config) {
+		cfg.Adapter = engineAdapter{}
+	})
+	parsed, _ := url.Parse(srv.URL())
+	baseURL := parsed.Scheme + "://" + parsed.Host
+	tok := srv.Token()
+
+	getBootstrap := func(path string) map[string]any {
+		t.Helper()
+		resp, raw := apiCall(t, baseURL, http.MethodGet, path, tok, nil, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%s", path, resp.StatusCode, string(raw))
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		return payload
+	}
+
+	win := getBootstrap("/api/pair/bootstrap?os=windows&port=2222")
+	if win["kind"] != "command" || win["shell"] != "windows" {
+		t.Fatalf("windows payload = %v", win)
+	}
+	winSteps, _ := win["steps"].([]any)
+	if len(winSteps) != 2 {
+		t.Fatalf("windows steps = %v", win["steps"])
+	}
+	stepText := func(step any) string {
+		t.Helper()
+		m, _ := step.(map[string]any)
+		text, _ := m["text"].(string)
+		if text == "" {
+			t.Fatalf("step missing text: %v", step)
+		}
+		length, _ := m["length"].(float64)
+		wantLength := len(utf16.Encode([]rune(text)))
+		if int(length) != wantLength {
+			t.Fatalf("step length=%v, want %d", length, wantLength)
+		}
+		return text
+	}
+	installText := stepText(winSteps[0])
+	configText := stepText(winSteps[1])
+	if winSteps[0].(map[string]any)["id"] != "install" || winSteps[0].(map[string]any)["label"] != "安装 OpenSSH" {
+		t.Fatalf("install step metadata = %v", winSteps[0])
+	}
+	if winSteps[1].(map[string]any)["id"] != "config" || winSteps[1].(map[string]any)["label"] != "配置并开启 SSH" {
+		t.Fatalf("config step metadata = %v", winSteps[1])
+	}
+
+	lin := getBootstrap("/api/pair/bootstrap?os=linux&port=2222")
+	linSteps, _ := lin["steps"].([]any)
+	if len(linSteps) != 1 || linSteps[0].(map[string]any)["id"] != "setup" || linSteps[0].(map[string]any)["label"] != "安装并开启 SSH" {
+		t.Fatalf("linux payload = %v", lin)
+	}
+	linuxText := stepText(linSteps[0])
+
+	mac := getBootstrap("/api/pair/bootstrap?os=macos&port=22")
+	if mac["kind"] != "manual" || mac["shell"] != "macos" {
+		t.Fatalf("macos payload = %v", mac)
+	}
+	if _, hasSteps := mac["steps"]; hasSteps {
+		t.Fatalf("macos payload must omit steps: %v", mac)
+	}
+
+	postClipboard := func(body map[string]any) (*http.Response, []byte) {
+		t.Helper()
+		return apiCall(t, baseURL, http.MethodPost, "/api/clipboard", tok, body, nil)
+	}
+
+	resp, raw := postClipboard(map[string]any{"purpose": "bootstrap", "os": "windows", "port": 2222, "step": "config"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("config step clipboard status=%d body=%s", resp.StatusCode, string(raw))
+	}
+	resp, raw = postClipboard(map[string]any{"purpose": "bootstrap", "os": "windows", "port": 2222})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("default step clipboard status=%d body=%s", resp.StatusCode, string(raw))
+	}
+	resp, raw = postClipboard(map[string]any{"purpose": "bootstrap", "os": "linux", "port": 2222, "step": "setup"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("setup step clipboard status=%d body=%s", resp.StatusCode, string(raw))
+	}
+
+	resp, raw = postClipboard(map[string]any{"purpose": "bootstrap", "os": "windows", "port": 2222, "step": "bogus"})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), `"INVALID_FIELD"`) || !strings.Contains(string(raw), `"step"`) {
+		t.Fatalf("unknown step status=%d body=%s", resp.StatusCode, string(raw))
+	}
+	resp, raw = postClipboard(map[string]any{"purpose": "bootstrap", "os": "windows", "port": 2222, "text": "echo injected"})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), `"INVALID_FIELD"`) || !strings.Contains(string(raw), `"text"`) {
+		t.Fatalf("external text status=%d body=%s", resp.StatusCode, string(raw))
+	}
+
+	clipRaw, err := os.ReadFile(clipLog)
+	if err != nil {
+		t.Fatalf("read clipboard log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(clipRaw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("clipboard writes = %d, want 3:\n%s", len(lines), string(clipRaw))
+	}
+	want := []string{configText, installText, linuxText}
+	for i, line := range lines {
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("decode clipboard line %d: %v", i, err)
+		}
+		if entry["purpose"] != "bootstrap" || entry["text"] != want[i] {
+			t.Fatalf("clipboard write %d = %v, want text for step %d", i, entry, i)
+		}
 	}
 }
 

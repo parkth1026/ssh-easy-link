@@ -96,7 +96,7 @@ export interface ApiClient {
   openTerminal(alias: string): Promise<ActionAck>;
   openFolder(): Promise<ActionAck>;
   writeClipboard(text: string): Promise<ActionAck>;
-  writeBootstrapClipboard(os: PairOS, port: number): Promise<ActionAck>;
+  writeBootstrapClipboard(os: PairOS, port: number, step: string): Promise<ActionAck>;
   getBootstrap(os: PairOS, port: number, signal?: AbortSignal): Promise<BootstrapInfo>;
   probeReady(
     ip: string,
@@ -325,8 +325,8 @@ export function createApiClient(
     openTerminal: alias => post<ActionAck>(hostActionPath(alias, 'terminal')),
     openFolder: () => post<ActionAck>('/api/me/folder'),
     writeClipboard: text => post<ActionAck>('/api/clipboard', { text, purpose: 'final' }),
-    writeBootstrapClipboard: (os, port) =>
-      post<ActionAck>('/api/clipboard', { purpose: 'bootstrap', os, port }),
+    writeBootstrapClipboard: (os, port, step) =>
+      post<ActionAck>('/api/clipboard', { purpose: 'bootstrap', os, port, step }),
     getBootstrap: (os, port, signal) =>
       request<BootstrapInfo>(
         `/api/pair/bootstrap?os=${encodeURIComponent(os)}&port=${encodeURIComponent(String(port))}`,

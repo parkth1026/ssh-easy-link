@@ -4,7 +4,7 @@ import { useI18n } from './i18n';
 import { getOsMeta, Icon, OsBadge } from './icons';
 import { formatBusyClipboardMessage, type RemoteOutputPreview } from './pairHelpers';
 import { ManualCopyFallback } from './PairStageViews';
-import type { BootstrapInfo, PairOS } from './types';
+import type { BootstrapInfo, BootstrapStep, PairOS } from './types';
 
 export type PairProbeMode = 'idle' | 'waiting' | 'no_port' | 'ready';
 
@@ -54,6 +54,29 @@ function RemoteFlowStrip({ targetOs }: { targetOs: PairOS }) {
       </div>
     );
   }
+  if (targetOs === 'windows') {
+    return (
+      <div className="flow-strip">
+        <div className="flow-step">
+          <span className="n">1</span>
+          <b>{t('安装 OpenSSH')}</b>
+          <small>{t('先复制第 1 条到管理员终端')}</small>
+        </div>
+        <span className="flow-arr">→</span>
+        <div className="flow-step">
+          <span className="n">2</span>
+          <b>{t('配置并开启 SSH')}</b>
+          <small>{t('再复制第 2 条到管理员终端')}</small>
+        </div>
+        <span className="flow-arr">→</span>
+        <div className="flow-step">
+          <span className="n">3</span>
+          <b>{t('回车抄回')}</b>
+          <small>{t('记下绿字 A / B')}</small>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flow-strip">
@@ -67,15 +90,7 @@ function RemoteFlowStrip({ targetOs }: { targetOs: PairOS }) {
         <span className="n">2</span>
         <b>{t('去对方粘贴')}</b>
         <small>
-          {targetOs === 'windows' ? (
-            <>
-              {lang === 'en' ? 'Admin Terminal ' : '管理员终端 '}<kbd>Ctrl+V</kbd>
-            </>
-          ) : (
-            <>
-              {lang === 'en' ? 'Terminal ' : '终端 '}<kbd>Ctrl+Shift+V</kbd>
-            </>
-          )}
+          {lang === 'en' ? 'Terminal ' : '终端 '}<kbd>Ctrl+Shift+V</kbd>
         </small>
       </div>
       <span className="flow-arr">→</span>
@@ -159,10 +174,8 @@ export function PairRemoteCard({
   const [copiedKey, setCopiedKey] = useState('');
   const [busyState, setBusyState] = useState<{ key: string; message: string } | null>(null);
 
-  const activeKey = `${targetOs}:${effectivePort}`;
-  const isCopied = copiedKey === activeKey;
-  const activeBusyMessage = busyState?.key === activeKey ? busyState.message : '';
-  const bootstrapText = bootstrap?.shell === targetOs ? (bootstrap.text ?? '') : '';
+  const bootstrapSteps =
+    bootstrap?.kind === 'command' && bootstrap.shell === targetOs ? (bootstrap.steps ?? []) : [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,19 +196,20 @@ export function PairRemoteCard({
     return () => controller.abort();
   }, [apiClient, effectivePort, onError, targetOs]);
 
-  async function handleCopyBootstrap() {
+  async function handleCopyBootstrap(step: BootstrapStep) {
+    const key = `${targetOs}:${effectivePort}:${step.id}`;
     try {
-      const ack = await apiClient.writeBootstrapClipboard(targetOs, effectivePort);
+      const ack = await apiClient.writeBootstrapClipboard(targetOs, effectivePort, step.id);
       if (!ack.ok) {
         setCopiedKey('');
         setBusyState({
-          key: activeKey,
+          key,
           message: formatBusyClipboardMessage(ack.process, ack.message),
         });
         return;
       }
       setBusyState(null);
-      setCopiedKey(activeKey);
+      setCopiedKey(key);
       onNotify('已复制到剪贴板');
     } catch (error) {
       onError(error);
@@ -247,28 +261,37 @@ export function PairRemoteCard({
 
         <RemoteFlowStrip targetOs={targetOs} />
 
-        {targetOs !== 'macos' && (
-          <>
-            <div className="code">
-              <span>{bootstrapText}</span>
-              <button
-                type="button"
-                className={`btn sm${isCopied ? ' done' : ''}`}
-                onClick={() => void handleCopyBootstrap()}
-              >
-                <Icon name={isCopied ? 'check' : 'copy'} />
-                {isCopied ? t('已复制') : t('复制命令')}
-              </button>
-            </div>
-            {activeBusyMessage && (
-              <ManualCopyFallback
-                message={activeBusyMessage}
-                value={bootstrapText}
-                ariaLabel="手动复制引导命令"
-              />
-            )}
-          </>
-        )}
+        {targetOs !== 'macos' &&
+          bootstrapSteps.map(step => {
+            const key = `${targetOs}:${effectivePort}:${step.id}`;
+            const isCopied = copiedKey === key;
+            const activeBusyMessage = busyState?.key === key ? busyState.message : '';
+            const stepLabel = t(step.label);
+            return (
+              <div key={step.id} className="boot-step" data-step={step.id}>
+                <div className="boot-step-label">{stepLabel}</div>
+                <div className="code">
+                  <span>{step.text}</span>
+                  <button
+                    type="button"
+                    className={`btn sm${isCopied ? ' done' : ''}`}
+                    aria-label={`${t('复制命令')} ${stepLabel}`}
+                    onClick={() => void handleCopyBootstrap(step)}
+                  >
+                    <Icon name={isCopied ? 'check' : 'copy'} />
+                    {isCopied ? t('已复制') : t('复制命令')}
+                  </button>
+                </div>
+                {activeBusyMessage && (
+                  <ManualCopyFallback
+                    message={activeBusyMessage}
+                    value={step.text}
+                    ariaLabel={`${t('手动复制引导命令')} ${stepLabel}`}
+                  />
+                )}
+              </div>
+            );
+          })}
 
         <div className="see">
           <div className="see-h">

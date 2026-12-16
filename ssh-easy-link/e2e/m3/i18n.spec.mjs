@@ -83,8 +83,16 @@ test('M3 EN mode: Pair Workspace form, OS tabs, clipboard busy fallback, validat
   await page.setViewportSize({ width: 1280, height: 800 });
 
   app.setBootstrap('windows', port => {
-    const text = `powershell -nop -ep Bypass -c "sv p ${port};Write-Host 'Ready'"`;
-    return { kind: 'command', shell: 'windows', text, length: text.length };
+    const install = `powershell -nop -ep Bypass -c "Write-Host 'Install OpenSSH (fixture)'"`;
+    const config = `powershell -nop -ep Bypass -c "sv p ${port};Write-Host 'Ready'"`;
+    return {
+      kind: 'command',
+      shell: 'windows',
+      steps: [
+        { id: 'install', label: '安装 OpenSSH', text: install, length: install.length },
+        { id: 'config', label: '配置并开启 SSH', text: config, length: config.length },
+      ],
+    };
   });
 
   await app.open(page);
@@ -97,7 +105,7 @@ test('M3 EN mode: Pair Workspace form, OS tabs, clipboard busy fallback, validat
   await assertNoHorizontalScroll(page);
 
   app.setClipboardBusy('rdpclip.exe');
-  await page.locator('.card-remote .code button').click();
+  await page.locator('.card-remote .code button').first().click();
   await expect(page.locator('.manual-fallback')).toBeVisible();
   await assertZeroCjkLeak(page, 'M3 Pair clipboard busy fallback');
   app.setClipboardBusy(null);
@@ -197,8 +205,16 @@ test('M3 EN mode: Pair Workspace form, OS tabs, clipboard busy fallback, validat
 test('M3 EN mode: Pair running view and done view (including clipboard-busy manual fallback) have zero CJK leaks and zero horizontal scroll', async ({ page, app }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   app.setBootstrap('windows', port => {
-    const text = `powershell -nop -ep Bypass -c "sv p ${port};Write-Host 'Ready'"`;
-    return { kind: 'command', shell: 'windows', text, length: text.length };
+    const install = `powershell -nop -ep Bypass -c "Write-Host 'Install OpenSSH (fixture)'"`;
+    const config = `powershell -nop -ep Bypass -c "sv p ${port};Write-Host 'Ready'"`;
+    return {
+      kind: 'command',
+      shell: 'windows',
+      steps: [
+        { id: 'install', label: '安装 OpenSSH', text: install, length: install.length },
+        { id: 'config', label: '配置并开启 SSH', text: config, length: config.length },
+      ],
+    };
   });
   app.setProbe({ ready: true, detectedOs: 'windows', hostKey: { fingerprint: TARGET_FP } });
   app.setClipboardBusy('rdpclip.exe');

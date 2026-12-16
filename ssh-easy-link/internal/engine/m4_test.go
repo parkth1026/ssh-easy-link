@@ -65,19 +65,28 @@ func TestClassifyNICAddrsWithRouteAndWorstCaseBootstrapBudget(t *testing.T) {
 	if errResp != nil {
 		t.Fatalf("BuildBootstrapWithClient windows error: %+v", errResp)
 	}
-	if winWorst.Length >= 2000 || len(winWorst.Text) >= 2000 {
-		t.Fatalf("worst-case windows bootstrap exceeded 2000 budget: utf16=%d utf8=%d", winWorst.Length, len(winWorst.Text))
+	if len(winWorst.Steps) != 2 {
+		t.Fatalf("worst-case windows steps = %+v", winWorst.Steps)
 	}
-	if !strings.Contains(winWorst.Text, "Find-NetRoute") || !strings.Contains(winWorst.Text, "255.255.255.255") {
-		t.Fatalf("windows bootstrap missing Find-NetRoute hint: %s", winWorst.Text)
+	for _, step := range winWorst.Steps {
+		if step.Length != utf16UnitCount(step.Text) || step.Length >= 2000 || len(step.Text) >= 2000 {
+			t.Fatalf("worst-case windows step %s exceeded 2000 budget: utf16=%d utf8=%d", step.ID, step.Length, len(step.Text))
+		}
+	}
+	configStep := winWorst.Steps[1]
+	if !strings.Contains(configStep.Text, "Find-NetRoute") || !strings.Contains(configStep.Text, "255.255.255.255") {
+		t.Fatalf("windows config step missing Find-NetRoute hint: %s", configStep.Text)
+	}
+	if !strings.Contains(winWorst.Steps[0].Text, windowsOpenSSHMSISHA) {
+		t.Fatalf("windows install step missing pinned SHA256: %s", winWorst.Steps[0].Text)
 	}
 
 	linWorst, linErr := BuildBootstrapWithClient("linux", 65535, "255.255.255.255")
 	if linErr != nil {
 		t.Fatalf("BuildBootstrapWithClient linux error: %+v", linErr)
 	}
-	if !strings.Contains(linWorst.Text, "route get 255.255.255.255") {
-		t.Fatalf("linux bootstrap missing route get hint: %s", linWorst.Text)
+	if len(linWorst.Steps) != 1 || !strings.Contains(linWorst.Steps[0].Text, "route get 255.255.255.255") {
+		t.Fatalf("linux bootstrap missing route get hint: %+v", linWorst.Steps)
 	}
 }
 

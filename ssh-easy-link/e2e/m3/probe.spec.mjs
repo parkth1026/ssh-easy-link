@@ -46,32 +46,45 @@ test('P1 / P1l / P1m：双卡拓扑、A/B 徽标、三系统引导切换与全�
   await assertNoHorizontalOverflow(page);
 
   await expect(remoteCard).toContainText('powershell -nop -ep Bypass');
-  await remoteCard.getByRole('button', { name: '复制命令', exact: true }).click();
+  await expect(remoteCard).toContainText('安装 OpenSSH');
+  await expect(remoteCard).toContainText('配置并开启 SSH');
+  await remoteCard.getByRole('button', { name: '复制命令 安装 OpenSSH', exact: true }).click();
   await expect.poll(() => app.clipboardCalls.length).toBe(1);
   expect(app.clipboardCalls[0]).toMatchObject({
     purpose: 'bootstrap',
     os: 'windows',
     port: 22,
+    step: 'install',
   });
   expect(app.clipboardCalls[0].formats).toEqual(
     expect.arrayContaining(['CanIncludeInClipboardHistory=0', 'CanUploadToCloudClipboard=0']),
   );
 
-  const osGroup = remoteCard.getByRole('radiogroup', { name: '对方系统' });
-  await osGroup.getByText('Linux', { exact: true }).click();
-  await expect(remoteCard).toContainText('sudo sh -c');
-  await remoteCard.getByRole('button', { name: '复制命令', exact: true }).click();
+  await remoteCard.getByRole('button', { name: '复制命令 配置并开启 SSH', exact: true }).click();
   await expect.poll(() => app.clipboardCalls.length).toBe(2);
   expect(app.clipboardCalls[1]).toMatchObject({
     purpose: 'bootstrap',
+    os: 'windows',
+    port: 22,
+    step: 'config',
+  });
+
+  const osGroup = remoteCard.getByRole('radiogroup', { name: '对方系统' });
+  await osGroup.getByText('Linux', { exact: true }).click();
+  await expect(remoteCard).toContainText('sudo sh -c');
+  await remoteCard.getByRole('button', { name: '复制命令 安装并开启 SSH', exact: true }).click();
+  await expect.poll(() => app.clipboardCalls.length).toBe(3);
+  expect(app.clipboardCalls[2]).toMatchObject({
+    purpose: 'bootstrap',
     os: 'linux',
     port: 22,
+    step: 'setup',
   });
 
   await osGroup.getByText('Mac', { exact: true }).click();
   await expect(remoteCard).toContainText('打开系统设置');
   await expect(remoteCard).toContainText('开「远程登录」');
-  await expect(remoteCard.getByRole('button', { name: '复制命令', exact: true })).toHaveCount(0);
+  await expect(remoteCard.getByRole('button', { name: /复制命令/ })).toHaveCount(0);
 
   await page.setViewportSize({ width: 700, height: 800 });
   const mineBoxHalf = await mineCard.boundingBox();

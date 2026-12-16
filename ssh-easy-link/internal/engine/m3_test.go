@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 
 func TestBootstrapInvariantsAndSyntax(t *testing.T) {
 	mac, errResp := BuildBootstrap("macos", 22)
-	if errResp != nil || mac.Kind != "manual" || mac.Shell != "macos" || mac.Text != "" || mac.Length != 0 {
+	if errResp != nil || mac.Kind != "manual" || mac.Shell != "macos" || len(mac.Steps) != 0 {
 		t.Fatalf("macos bootstrap = %+v err=%+v", mac, errResp)
 	}
 	if _, bad := BuildBootstrap("plan9", 22); bad == nil || bad.Status != 400 {
@@ -35,49 +35,131 @@ func TestBootstrapInvariantsAndSyntax(t *testing.T) {
 		t.Fatalf("expected 400 for invalid port, got %+v", bad)
 	}
 
+	findStep := func(steps []BootstrapStep, id string) BootstrapStep {
+		for _, step := range steps {
+			if step.ID == id {
+				return step
+			}
+		}
+		t.Fatalf("missing bootstrap step %q in %+v", id, steps)
+		return BootstrapStep{}
+	}
+
 	const psParse = "[Console]::InputEncoding=[Text.Encoding]::UTF8;$s=[Console]::In.ReadToEnd();$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseInput($s,[ref]$t,[ref]$e);if($e.Count){$e|Out-String|Write-Error;exit 1}"
 	for _, port := range []int{1, 22, 2222, 65535} {
 		win, winErr := BuildBootstrap("windows", port)
 		if winErr != nil {
 			t.Fatalf("windows port %d error: %+v", port, winErr)
 		}
-		if win.Kind != "command" || win.Shell != "windows" {
+		if win.Kind != "command" || win.Shell != "windows" || len(win.Steps) != 2 {
 			t.Fatalf("windows metadata = %+v", win)
 		}
-		if win.Length != utf16UnitCount(win.Text) || win.Length >= 2000 || len(win.Text) >= 2000 {
-			t.Fatalf("port %d length utf16=%d utf8=%d, must be < 2000", port, win.Length, len(win.Text))
+		if win.Steps[0].ID != BootstrapStepInstall || win.Steps[0].Label != "安装 OpenSSH" {
+			t.Fatalf("windows install step metadata = %+v", win.Steps[0])
 		}
-		if !strings.HasPrefix(win.Text, `powershell -nop -ep Bypass -c "`) || !strings.HasSuffix(win.Text, `"`) {
-			t.Fatalf("unexpected wrapper: %s", win.Text)
+		if win.Steps[1].ID != BootstrapStepConfig || win.Steps[1].Label != "配置并开启 SSH" {
+			t.Fatalf("windows config step metadata = %+v", win.Steps[1])
 		}
-		if strings.Count(win.Text, `"`) != 2 || strings.ContainsAny(win.Text, "$%`\r\n") {
-			t.Fatalf("forbidden characters found in windows command: %s", win.Text)
-		}
-		for _, token := range []string{"IsInRole(544)", "# BEGIN WINDOWS-SSH-LINK", "# END WINDOWS-SSH-LINK", ".ssh-link-bak", "# ssh-link temp-password: auto", "WindowsSshLink-Any-" + strconv.Itoa(port), "IPv4DefaultGateway", "[Environment]::UserName"} {
-			if !strings.Contains(win.Text, token) {
-				t.Fatalf("windows command missing %q", token)
+		for _, step := range win.Steps {
+			if step.Length != utf16UnitCount(step.Text) || step.Length >= 2000 || len(step.Text) >= 2000 {
+				t.Fatalf("windows step %s port %d length utf16=%d utf8=%d, must be < 2000", step.ID, port, step.Length, len(step.Text))
 			}
-		}
-		inner := strings.TrimSuffix(strings.TrimPrefix(win.Text, `powershell -nop -ep Bypass -c "`), `"`)
-		for _, shell := range []string{"powershell", "pwsh"} {
-			exe, err := exec.LookPath(shell)
-			if err != nil {
-				continue
+			if !strings.HasPrefix(step.Text, `powershell -nop -ep Bypass -c "`) || !strings.HasSuffix(step.Text, `"`) {
+				t.Fatalf("unexpected wrapper for step %s: %s", step.ID, step.Text)
 			}
-			cmd := exec.Command(exe, "-nop", "-c", psParse)
-			cmd.Stdin = strings.NewReader(inner)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("%s AST parse failed for port %d: %v\n%s", shell, port, err, string(out))
+			if strings.Count(step.Text, `"`) != 2 {
+				t.Fatalf("step %s must have exactly the wrapper quotes: %s", step.ID, step.Text)
+			}
+			inner := strings.TrimSuffix(strings.TrimPrefix(step.Text, `powershell -nop -ep Bypass -c "`), `"`)
+			if strings.ContainsAny(inner, "$%\x60\"\r\n") {
+				t.Fatalf("forbidden characters found in windows step %s: %s", step.ID, inner)
+			}
+			for _, shell := range []string{"powershell", "pwsh"} {
+				exe, err := exec.LookPath(shell)
+				if err != nil {
+					continue
+				}
+				cmd := exec.Command(exe, "-nop", "-c", psParse)
+				cmd.Stdin = strings.NewReader(inner)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s AST parse failed for %s port %d: %v\n%s", shell, step.ID, port, err, string(out))
+				}
 			}
 		}
 
+		installText := findStep(win.Steps, BootstrapStepInstall).Text
+		for _, token := range []string{
+			"IsInRole(544)",
+			"winget",
+			"Microsoft.OpenSSH.Preview",
+			"--version','10.4.0.0'",
+			"--accept-package-agreements",
+			"--accept-source-agreements",
+			"--disable-interactivity",
+			"WaitForExit(180000)",
+			"curl.exe",
+			"--max-time 180",
+			windowsOpenSSHMSIURL,
+			windowsOpenSSHMSISHA,
+			"Get-FileHash",
+			"Get-AuthenticodeSignature",
+			"Microsoft Corporation",
+			"msiexec.exe",
+			"/qn",
+			"/norestart",
+			"ADDLOCAL=Server",
+			"ExitCode",
+			"-eq 3010",
+			"dism.exe",
+			"OpenSSH.Server~~~~0.0.1.0",
+			"UseWUServer=0",
+			"RepairContentServerSource=2",
+			"/Source:目录",
+			"/LimitAccess",
+		} {
+			if !strings.Contains(installText, token) {
+				t.Fatalf("windows install step missing %q", token)
+			}
+		}
+		if strings.Contains(installText, "Add-WindowsCapability") {
+			t.Fatalf("windows install step must use DISM FoD fallback, not Add-WindowsCapability")
+		}
+
+		configText := findStep(win.Steps, BootstrapStepConfig).Text
+		for _, token := range []string{
+			"IsInRole(544)",
+			"未检测到 OpenSSH，请先运行第一条安装命令。",
+			"Set-Service sshd -ST 2",
+			"# BEGIN WINDOWS-SSH-LINK",
+			"# END WINDOWS-SSH-LINK",
+			".ssh-link-bak",
+			"# ssh-link temp-password: auto",
+			"WindowsSshLink-Any-" + strconv.Itoa(port),
+			"IPv4DefaultGateway",
+			"[Environment]::UserName",
+		} {
+			if !strings.Contains(configText, token) {
+				t.Fatalf("windows config step missing %q", token)
+			}
+		}
+		if strings.Contains(configText, "msiexec") || strings.Contains(configText, "Add-WindowsCapability") {
+			t.Fatalf("windows config step must not install OpenSSH: %s", configText)
+		}
+
 		lin, linErr := BuildBootstrap("linux", port)
-		if linErr != nil || lin.Kind != "command" || lin.Shell != "linux" || !strings.HasPrefix(lin.Text, "sudo sh -c '") || !strings.HasSuffix(lin.Text, "'") {
+		if linErr != nil || lin.Kind != "command" || lin.Shell != "linux" || len(lin.Steps) != 1 {
 			t.Fatalf("linux bootstrap = %+v err=%+v", lin, linErr)
 		}
-		linInner := strings.TrimSuffix(strings.TrimPrefix(lin.Text, "sudo sh -c '"), "'")
-		if strings.Contains(linInner, "'") || strings.ContainsAny(lin.Text, "\r\n") {
-			t.Fatalf("linux bootstrap contains unescaped single quote or newline: %s", lin.Text)
+		linStep := lin.Steps[0]
+		if linStep.ID != BootstrapStepSetup || linStep.Label != "安装并开启 SSH" || linStep.Length != utf16UnitCount(linStep.Text) {
+			t.Fatalf("linux step metadata = %+v", linStep)
+		}
+		if !strings.HasPrefix(linStep.Text, "sudo sh -c '") || !strings.HasSuffix(linStep.Text, "'") {
+			t.Fatalf("linux bootstrap = %+v", linStep)
+		}
+		linInner := strings.TrimSuffix(strings.TrimPrefix(linStep.Text, "sudo sh -c '"), "'")
+		if strings.Contains(linInner, "'") || strings.ContainsAny(linStep.Text, "\r\n") {
+			t.Fatalf("linux bootstrap contains unescaped single quote or newline: %s", linStep.Text)
 		}
 		if shExe, err := exec.LookPath("sh"); err == nil {
 			cmd := exec.Command(shExe, "-n")
@@ -317,7 +399,10 @@ func TestLinuxBootstrapTwiceAndRestoreIdempotent(t *testing.T) {
 	if linErr != nil {
 		t.Fatalf("BuildBootstrap linux: %+v", linErr)
 	}
-	bootInner := strings.TrimSuffix(strings.TrimPrefix(lin.Text, "sudo sh -c '"), "'")
+	if len(lin.Steps) != 1 {
+		t.Fatalf("linux bootstrap steps = %+v", lin.Steps)
+	}
+	bootInner := strings.TrimSuffix(strings.TrimPrefix(lin.Steps[0].Text, "sudo sh -c '"), "'")
 	restoreCmd := remoteRestorePasswordCommand("linux")
 
 	parseCheck := func(name, script string) {

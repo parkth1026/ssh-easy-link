@@ -7,11 +7,45 @@ import (
 	"unicode/utf16"
 )
 
+type BootstrapStep struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Text   string `json:"text"`
+	Length int    `json:"length"`
+}
+
 type BootstrapPayload struct {
-	Kind   string `json:"kind"`
-	Shell  string `json:"shell"`
-	Text   string `json:"text,omitempty"`
-	Length int    `json:"length,omitempty"`
+	Kind  string          `json:"kind"`
+	Shell string          `json:"shell"`
+	Steps []BootstrapStep `json:"steps,omitempty"`
+}
+
+const (
+	BootstrapStepInstall = "install"
+	BootstrapStepConfig  = "config"
+	BootstrapStepSetup   = "setup"
+
+	windowsOpenSSHVersion = "10.4.0.0"
+	windowsOpenSSHMSIURL  = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64-v10.4.0.0.msi"
+	windowsOpenSSHMSISHA  = "788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9"
+)
+
+func newBootstrapStep(id, label, text string) BootstrapStep {
+	return BootstrapStep{ID: id, Label: label, Text: text, Length: utf16UnitCount(text)}
+}
+
+func ValidBootstrapStep(targetOS, step string) bool {
+	if step == "" {
+		return targetOS == "windows" || targetOS == "linux"
+	}
+	switch targetOS {
+	case "windows":
+		return step == BootstrapStepInstall || step == BootstrapStepConfig
+	case "linux":
+		return step == BootstrapStepSetup
+	default:
+		return false
+	}
 }
 
 func utf16UnitCount(s string) int {
@@ -82,20 +116,21 @@ func BuildBootstrapWithClient(targetOS string, port int, clientIP string) (Boots
 			Shell: "macos",
 		}, nil
 	case "windows":
-		text := buildWindowsBootstrap(port, clientIP)
 		return BootstrapPayload{
-			Kind:   "command",
-			Shell:  "windows",
-			Text:   text,
-			Length: utf16UnitCount(text),
+			Kind:  "command",
+			Shell: "windows",
+			Steps: []BootstrapStep{
+				newBootstrapStep(BootstrapStepInstall, "安装 OpenSSH", buildWindowsInstallBootstrap()),
+				newBootstrapStep(BootstrapStepConfig, "配置并开启 SSH", buildWindowsConfigBootstrap(port, clientIP)),
+			},
 		}, nil
 	case "linux":
-		text := buildLinuxBootstrap(port, clientIP)
 		return BootstrapPayload{
-			Kind:   "command",
-			Shell:  "linux",
-			Text:   text,
-			Length: utf16UnitCount(text),
+			Kind:  "command",
+			Shell: "linux",
+			Steps: []BootstrapStep{
+				newBootstrapStep(BootstrapStepSetup, "安装并开启 SSH", buildLinuxBootstrap(port, clientIP)),
+			},
 		}, nil
 	default:
 		res := WebInvalid("os", "不支持的系统类型。")
@@ -111,10 +146,36 @@ func WebGetBootstrap(targetOS string, port int) WebResponse {
 	return WebJSON(200, payload)
 }
 
-// Dual-shell (cmd.exe + Windows PowerShell 5.1 + pwsh 7) single-line command (< 2000 chars):
+// Dual-shell (cmd.exe + Windows PowerShell 5.1 + pwsh 7) single-line command (< 2000 chars each):
 // zero '$', '%', '`', and inner '"' so cmd.exe and PowerShell receive identical script bytes
 // without triggering the Win10 PSReadLine multi-line paste crash.
-func buildWindowsBootstrap(port int, clientIP string) string {
+func buildWindowsInstallBootstrap() string {
+	inner := "sal p Write-Host;function g{echo (gv args -v|gv -v)};" +
+		"if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544)){p '需管理员';exit 1};" +
+		"if(gsv sshd -ea 0){p 'OpenSSH 已装，运行配置命令';exit 0};" +
+		"function z{if(gsv sshd -ea 0){p '安装完成，请复制网页第2条配置命令';exit 0};p '无 sshd 服务，请重启';exit 1};" +
+		"if(gcm winget -ea 0){p 'winget 安装中(180s)...';" +
+		"if(!((saps winget -Ar 'install','--id','Microsoft.OpenSSH.Preview','-e','--version','" + windowsOpenSSHVersion + "','--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity' -NoNewWindow -PassThru).WaitForExit(180000))){p 'winget 超时';exit 1};" +
+		"if(gsv sshd -ea 0){z}};" +
+		"sv f ((gc env:TEMP)+'\\sel-openssh.msi');p '下载 MSI(180s)...';" +
+		"& curl.exe -L -fsS --max-time 180 -o (g f) '" + windowsOpenSSHMSIURL + "';" +
+		"if(gi (g f) -ea 0){sv q (Get-AuthenticodeSignature (g f));" +
+		"if(((Get-FileHash (g f) -Al SHA256).Hash -ne '" + windowsOpenSSHMSISHA + "') -or ((g q).Status -ne 'Valid') -or ((g q).SignerCertificate.Subject -notmatch 'Microsoft Corporation')){" +
+		"ri (g f) -ea 0;p 'MSI 校验失败'}else{p 'MSI 安装中...';" +
+		"sv x ((saps msiexec.exe -Ar ('/i '+[char]34+(g f)+[char]34+' /qn /norestart ADDLOCAL=Server') -Wait -PassThru).ExitCode);" +
+		"ri (g f) -ea 0;" +
+		"if(((g x) -eq 0) -or ((g x) -eq 3010)){" +
+		"if((g x) -eq 3010){p '需重启'};z};" +
+		"p 'MSI 安装失败';exit 1}}else{p 'MSI 下载失败'};" +
+		"p 'DISM 安装中...';" +
+		"sv x ((saps dism.exe -Ar '/Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0 /NoRestart' -Wait -PassThru -NoNewWindow).ExitCode);" +
+		"if(((g x) -eq 0) -or ((g x) -eq 3010)){" +
+		"if((g x) -eq 3010){p '需重启'};z};" +
+		"p 'DISM 失败。WSUS: UseWUServer=0 / RepairContentServerSource=2 / /Source:目录 /LimitAccess / MSI';exit 1"
+	return `powershell -nop -ep Bypass -c "` + inner + `"`
+}
+
+func buildWindowsConfigBootstrap(port int, clientIP string) string {
 	p := strconv.Itoa(port)
 	portSuffix := ""
 	if port != 22 {
@@ -127,7 +188,7 @@ func buildWindowsBootstrap(port int, clientIP string) string {
 	inner := "sv ErrorActionPreference 1;sal p Write-Host;" +
 		"function g{echo (gv args -v|gv -v)};" +
 		"if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(544)){p '需管理员!' -f 12;exit 1};" +
-		"if(!(gsv sshd -ea 0)){p '安装OpenSSH' -f 11;[void](Add-WindowsCapability -Onl -N OpenSSH.Server~~~~0.0.1.0)};" +
+		"if(!(gsv sshd -ea 0)){p '未检测到 OpenSSH，请先运行第一条安装命令。' -f 12;exit 1};" +
 		"sasv sshd -ea 0;spsv sshd -Fo -ea 0;" +
 		"sv n ([Environment]::NewLine);sv d (''+[char]36+1);sv k PasswordAuthentication;sv a AuthenticationMethods;" +
 		`sv c ((gc env:ProgramData)+'\ssh\sshd_config');sv b ((g c)+'.ssh-link-bak');` +
