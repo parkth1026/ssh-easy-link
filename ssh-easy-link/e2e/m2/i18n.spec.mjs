@@ -108,17 +108,17 @@ test('M2 EN mode: ?lang=en and sidebar toggle translate host list, all detail st
 
   app.setHosts(HOSTS);
   app.setQuick(QUICK);
-  app.setTest(
-    ALIASES.ok,
-    report('test', true, [
-      row('ssh -G', 'PASS', '配置有效'),
-      row('TCP', 'PASS', '端口已通'),
-      row('主机校验', 'PASS', '对方电脑的主机指纹与 known_hosts 记录一致。'),
-      row('公钥认证', 'PASS', '已用钥匙免密登录（BatchMode，不会弹密码）。'),
-      row('whoami', 'PASS', 'ops'),
-      row('hostname', 'PASS', 'DEMO-PC'),
-    ]),
-  );
+  const sshRows = [
+    row('ssh -G', 'PASS', '配置有效'),
+    row('TCP', 'PASS', '端口已通'),
+    row('主机校验', 'PASS', '对方电脑的主机指纹与 known_hosts 记录一致。'),
+    row('公钥认证', 'PASS', '已用钥匙免密登录（BatchMode，不会弹密码）。'),
+    row('whoami', 'PASS', 'ops'),
+    row('hostname', 'PASS', 'DEMO-PC'),
+  ];
+  app.setTest(ALIASES.ok, report('test', true, [
+    ...sshRows, row('SFTP 子系统', 'PASS', 'SFTP v3 握手成功，未测试写入权限。'),
+  ]));
   app.setTest(
     ALIASES.down,
     report('test', true, [
@@ -211,9 +211,18 @@ test('M2 EN mode: ?lang=en and sidebar toggle translate host list, all detail st
 
   await page.getByRole('link', { name: ALIASES.ok, exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: ALIASES.ok, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Retest', exact: true }).click();
   await page.locator('details.sum summary').click();
-  await expect(page.locator('.checks li')).toHaveCount(5);
+  await expect(page.locator('.checks li')).toHaveCount(6);
   await assertZeroCjkLeak(page, 'M2 Healthy Detail expanded checks');
+  app.setTest(ALIASES.ok, report('test', true, [
+    ...sshRows, row('SFTP 子系统', 'FAIL', 'SSH 子进程异常退出，SFTP 检查失败。',
+      '请检查对方 sshd 的 Subsystem sftp 配置、服务程序路径和日志。若对方使用 Windows，请在对方电脑运行 accept repair-sftp --json 预览。'),
+  ]));
+  await page.getByRole('button', { name: 'Retest', exact: true }).click();
+  await expect(page.locator('.checks li.fail')).toContainText('Subsystem sftp');
+  await expect(page.locator('.checks li.fail')).toContainText('accept repair-sftp --json');
+  await assertZeroCjkLeak(page, 'M2 SFTP failure');
 
   const editButtons = page.locator('.card').filter({ hasText: hostOk.ip }).getByRole('button');
   await editButtons.nth(0).click();

@@ -107,7 +107,7 @@ func TestBootstrapInvariantsAndSyntax(t *testing.T) {
 			"msiexec.exe",
 			"/qn",
 			"/norestart",
-			"ADDLOCAL=Server",
+			"ADDLOCAL=Client,Server",
 			"ExitCode",
 			"-eq 3010",
 			"dism.exe",

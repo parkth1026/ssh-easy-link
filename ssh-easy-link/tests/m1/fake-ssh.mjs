@@ -28,7 +28,23 @@ if (['slow', 'hanging', 'hanging-tree'].includes(process.env.FAKE_SSH_MODE) && !
 }
 if (process.env.FAKE_SSH_MODE === 'ok' && !args.includes('-G')) {
   const command = args.at(-1);
-  if (command === 'whoami') process.stdout.write('fake-pc\\xiaoming\n');
+  if (command === 'sftp') {
+    const mode = process.env.FAKE_SFTP;
+    const init = await new Promise(resolve => process.stdin.once('data', resolve));
+    if (init.toString('hex') !== '000000050100000003') process.exit(1);
+    process.stderr.write('untrusted-marker');
+    if (mode === 'banner') process.stdout.write('untrusted-marker');
+    if (mode !== 'hang') process.stdout.write(Buffer.from('000000050200000003', 'hex'));
+    if (mode === 'hang' || mode === 'hang-exit') {
+      fs.writeFileSync(process.env.FAKE_SSH_LOG + '.pid', String(process.pid));
+      spawn(process.execPath, [process.argv[1]], {
+        env: { ...process.env, FAKE_SSH_MODE: 'tree-child' }, windowsHide: true, stdio: 'ignore',
+      });
+      await new Promise(resolve => setTimeout(resolve, 30000));
+    }
+    await new Promise(resolve => process.stdin.once('end', resolve));
+    process.exit(mode === 'nonzero' ? 1 : 0);
+  } else if (command === 'whoami') process.stdout.write('fake-pc\\xiaoming\n');
   else if (command === 'hostname') process.stdout.write('FAKE-PC\n');
   process.exit(0);
 }

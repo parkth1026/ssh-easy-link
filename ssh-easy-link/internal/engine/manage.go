@@ -441,7 +441,7 @@ func classify(r Result) string {
 	return "auth_failed"
 }
 
-// testAlias is connect test --alias: ssh -G, TCP, host key, public-key login, whoami/hostname. Records the result for
+// testAlias is connect test --alias: ssh -G, TCP, host key, public-key login, whoami/hostname, SFTP. Records the result for
 // `list`.
 func (e *Engine) testAlias(o *Options) error {
 	entry, err := e.aliasHost(o)
@@ -515,6 +515,9 @@ func (e *Engine) testAlias(o *Options) error {
 		return err
 	}
 	r.Add("hostname", passFail(machine.ExitCode == 0), outputOf(machine), unless(machine.ExitCode == 0, "公钥登录已通过，但读取对方电脑名失败。"))
+	if userOK && machine.ExitCode == 0 {
+		e.testSFTP(o, args)
+	}
 	return nil
 }
 

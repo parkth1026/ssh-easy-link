@@ -7,7 +7,7 @@
 - `hosts-add` 从空列表进入添加页。
 - `hosts-list` 检查全部电脑并区分受管与手写配置。
 - `hosts-sidebar` 从侧栏切换电脑。
-- `hosts-detail` 查看五项检查和失败原因。
+- `hosts-detail` 查看六项检查和失败原因。
 - `hosts-terminal` 打开终端或复制连接命令。
 - `hosts-manage` 改名、修改地址、核对身份、删除或接管配置。
 - `hosts-shell` 启动、复用并退出本机服务。
@@ -32,7 +32,7 @@ Preconditions:
 1. **空列表** (`hosts-add`)。运行 `.\run.cmd verify.instance`。脚本点 `getByRole('button', { name: '连一台新电脑' })`。报告里 `openPair`、`form`、`noSubmit`、`hostsAfter` 为 `PASS`，`observed.pairRequests=0`，`hostsAfter=0`。
 2. **列表** (`hosts-list`)。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/list.spec.mjs`。进入列表即自动检查。检查期间 **全部测试** 禁用，`.hcard .pill` 显示 **检查中**。受管卡显示 **能连上**、**连不上**、**免密失效** 或 **身份变了**。手写卡只显示 **端口已通** 或 **连不上**。
 3. **侧栏** (`hosts-sidebar`)。同一文件。1280 像素宽时 `.side-host-btn` 与卡片链接顺序一致：先受管后手写，数字 2 排在 10 前。点名字后一级标题随选择变化，当前按钮 `aria-current="true"`。
-4. **详情** (`hosts-detail`)。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/detail.spec.mjs`。点别名链接，再点 **查看明细**，`.checks li` 共五项。**再测一次** 期间按钮禁用，全通过后明细折叠。TCP 失败时 `.banner.bad` 提供 **改地址**，免密失效时提供 **重新配对**。手写配置点 **完整测试** 后仍只读。
+4. **详情** (`hosts-detail`)。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/detail.spec.mjs`。点别名链接，再点 **查看明细**，`.checks li` 共六项。最后一项见 [SFTP 验证](sftp.md)。**再测一次** 期间按钮禁用，全通过后明细折叠。TCP 失败时 `.banner.bad` 提供 **改地址**，免密失效时提供 **重新配对**。手写配置点 **完整测试** 后仍只读。
 5. **终端与复制** (`hosts-terminal`)。同 `list.spec.mjs` 与 `detail.spec.mjs`。点 **连接** 后 `app.terminalCalls` 记录 `ssh <别名>`。点 **复制 ssh** 或详情的 **复制** 后按钮变 **已复制**，`app.clipboardCalls` 记录同一命令。真实拉起另跑 `node --test --test-name-pattern=真实拉起系统 ssh-easy-link/tests/m2/shell.test.mjs`。
 6. **管理** (`hosts-manage`)。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/dialogs.spec.mjs`。改名重名原位阻止。每个确认框先列 `.plan li` 全部步骤；取消时执行请求为零，确认时只发一次。**保存并测试** 后重新测试地址。**身份变了** 打开新旧指纹对比，默认聚焦 **先不连**。**删除** 可切换收回钥匙，计划随之更新。手写配置用 **交给本程序管理**。
 7. **启动与退出** (`hosts-shell`)。运行 `npm.cmd --prefix ssh-easy-link run test:e2e -- --trace off e2e/m2/shell.spec.mjs`。首次打开后地址栏的 `#t=` 清空。再次启动复用同一端口。保留一个页签 60 秒后仍能点 **全部测试**。关闭最后一个页签后进程在 60 到 65 秒内退出。服务断开时原页面显示 **无法连接本机服务** 和 **重新检测**。每条 `/api/*` 缺令牌或错令牌时返回 403，且不调用引擎。

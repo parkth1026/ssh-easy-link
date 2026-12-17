@@ -162,7 +162,7 @@ func buildWindowsInstallBootstrap() string {
 		"if(gi (g f) -ea 0){sv q (Get-AuthenticodeSignature (g f));" +
 		"if(((Get-FileHash (g f) -Al SHA256).Hash -ne '" + windowsOpenSSHMSISHA + "') -or ((g q).Status -ne 'Valid') -or ((g q).SignerCertificate.Subject -notmatch 'Microsoft Corporation')){" +
 		"ri (g f) -ea 0;p 'MSI 校验失败'}else{p 'MSI 安装中...';" +
-		"sv x ((saps msiexec.exe -Ar ('/i '+[char]34+(g f)+[char]34+' /qn /norestart ADDLOCAL=Server') -Wait -PassThru).ExitCode);" +
+		"sv x ((saps msiexec.exe -Ar ('/i '+[char]34+(g f)+[char]34+' /qn /norestart ADDLOCAL=Client,Server') -Wait -PassThru).ExitCode);" +
 		"ri (g f) -ea 0;" +
 		"if(((g x) -eq 0) -or ((g x) -eq 3010)){" +
 		"if((g x) -eq 3010){p '需重启'};z};" +

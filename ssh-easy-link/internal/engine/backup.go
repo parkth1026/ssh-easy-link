@@ -5,6 +5,7 @@ package engine
 // version ignores unknown fields, so both programs can still restore each other's backups.
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -27,15 +28,17 @@ type manifestFile struct {
 }
 
 type manifest struct {
-	Version      int            `json:"Version"`
-	Machine      string         `json:"Machine"`
-	OperatorSid  string         `json:"OperatorSid"`
-	Purpose      string         `json:"Purpose"`
-	What         string         `json:"What"`
-	Created      string         `json:"Created"`
-	Files        []manifestFile `json:"Files"`
-	CreatedRules []string       `json:"CreatedRules"`
-	Notes        []string       `json:"Notes"`
+	MachinePath  *machinePathChange `json:"MachinePath,omitempty"`
+	PathCheck    string             `json:"PathCheck,omitempty"`
+	Version      int                `json:"Version"`
+	Machine      string             `json:"Machine"`
+	OperatorSid  string             `json:"OperatorSid"`
+	Purpose      string             `json:"Purpose"`
+	What         string             `json:"What"`
+	Created      string             `json:"Created"`
+	Files        []manifestFile     `json:"Files"`
+	CreatedRules []string           `json:"CreatedRules"`
+	Notes        []string           `json:"Notes"`
 }
 
 type snapshot struct {
@@ -176,6 +179,9 @@ func validateManifest(m *manifest, dir string) error {
 	if m.Files == nil || m.CreatedRules == nil {
 		return errors.New("备份条目无效。")
 	}
+	if (m.Purpose == "repair-sftp") != (m.MachinePath != nil) || m.MachinePath != nil && (len(m.Files) != 0 || len(m.CreatedRules) != 0 || !m.MachinePath.valid() || m.PathCheck != machinePathBinding(*m.MachinePath)) {
+		return errors.New("备份条目无效。")
+	}
 	unique := map[string]bool{}
 	for _, f := range m.Files {
 		if err := noLinks(f.Path); err != nil {
@@ -288,6 +294,12 @@ func readManifest(file string) (*manifest, error) {
 	if err := json.Unmarshal([]byte(text), &m); err != nil {
 		return nil, fail("备份 manifest 无法解析：%s", err.Error())
 	}
+	if m.MachinePath != nil || strings.Contains(strings.ToLower(text), `"machinepath"`) {
+		var compact, canonical bytes.Buffer
+		if json.Compact(&compact, []byte(text)) != nil || json.Compact(&canonical, []byte(Encode(m))) != nil || !bytes.Equal(compact.Bytes(), canonical.Bytes()) {
+			return nil, errors.New("备份条目无效。")
+		}
+	}
 	return &m, nil
 }
 
@@ -373,9 +385,8 @@ func listBackups(p Paths) []BackupItem {
 		}
 		restorable := false
 		if raw != nil && format == 2 {
-			var m manifest
-			if json.Unmarshal([]byte(text), &m) == nil {
-				restorable = validateManifest(&m, dir) == nil
+			if m, err := readManifest(manifestPath); err == nil {
+				restorable = validateManifest(m, dir) == nil
 			}
 		}
 		fallback, ok := timeFromID(id)
@@ -407,6 +418,9 @@ func listBackups(p Paths) []BackupItem {
 					break
 				}
 			}
+		}
+		if raw["MachinePath"] != nil {
+			item.Files = append(item.Files, "Windows Machine Path")
 		}
 		files, _ := raw["Files"].([]any)
 		for _, f := range files {

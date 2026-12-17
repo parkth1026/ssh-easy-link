@@ -5,7 +5,7 @@ const QUICK_LABEL = {
   ok: '能连上', unreachable: '连不上', auth_failed: '免密失效',
   hostkey_changed: '身份变了', port_open: '端口已通',
 };
-const labels = ['配置有效', '能连通', '对方身份没变', '免密登录', '账号与主机匹配'];
+const labels = ['配置有效', '能连通', '对方身份没变', '免密登录', '账号与主机匹配', 'SFTP 子系统'];
 const row = (Stage, State, Detail, Remedy) => ({
   Stage, State, Detail, ...(Remedy ? { Remedy } : {}),
 });
@@ -26,6 +26,7 @@ const successReport = alias => report(alias, [
   row('公钥认证', 'PASS', '已用钥匙免密登录（BatchMode，不会弹密码）。'),
   row('whoami', 'PASS', hostOf(alias).user.toLowerCase()),
   row('hostname', 'PASS', 'FIXTURE-NODE'),
+  row('SFTP 子系统', 'PASS', 'SFTP v3 握手成功，未测试写入权限。'),
 ]);
 const tcpFailure = report(down, [
   configured(down),
@@ -66,18 +67,20 @@ async function openDetail(page, app, alias) {
 }
 
 async function expectChecks(page) {
-  await expect(checks(page)).toHaveCount(5);
+  await expect(checks(page)).toHaveCount(6);
   for (let i = 0; i < labels.length; i++) {
     await expect(checks(page).nth(i)).toBeVisible();
     await expect(checks(page).nth(i)).toContainText(labels[i]);
   }
 }
 
-test('O2: 已全通的受管详情默认折叠，展开显示五项检查；连接与复制走后台', async ({ page, app }, info) => {
+test('O2: 已全通的受管详情默认折叠，展开显示六项检查；连接与复制走后台', async ({ page, app }, info) => {
   configure(app);
   await openDetail(page, app, ok);
+  await expect(checks(page).last()).toContainText('未执行');
+  await page.getByRole('button', { name: '再测一次' }).click();
   await expect(page.getByText(`ssh ${ok}`, { exact: true })).toBeVisible();
-  await expect(page.getByText('5 项检查全部通过')).toBeVisible();
+  await expect(page.getByText('6 项检查全部通过')).toBeVisible();
   await expect(page.getByText('查看明细')).toBeVisible();
   await expect(page.locator('.checks li:visible')).toHaveCount(0);
   await screenshot(page, info, 'O2');
@@ -112,7 +115,9 @@ test('O2: 已全通的受管详情默认折叠，展开显示五项检查；连�
 test('O3: 完整测试进行中自动展开，禁止重复提交，完成后重新折叠', async ({ page, app }, info) => {
   configure(app);
   await openDetail(page, app, ok);
-  await expect(page.getByText('5 项检查全部通过')).toBeVisible();
+  await expect(checks(page).last()).toContainText('未执行');
+  await page.getByRole('button', { name: '再测一次' }).click();
+  await expect(page.getByText('6 项检查全部通过')).toBeVisible();
   const before = checkCalls(app, ok).length;
   app.setTest(ok, successReport(ok), { hold: true });
   await page.getByRole('button', { name: '再测一次' }).click();
@@ -123,7 +128,7 @@ test('O3: 完整测试进行中自动展开，禁止重复提交，完成后重�
   await screenshot(page, info, 'O3');
 
   app.releaseTest();
-  await expect(page.getByText('5 项检查全部通过')).toBeVisible();
+  await expect(page.getByText('6 项检查全部通过')).toBeVisible();
   await expect(page.getByRole('button', { name: '再测一次' })).toBeEnabled();
   await expect(page.locator('.checks li:visible')).toHaveCount(0);
 });
@@ -156,7 +161,7 @@ test('O5: 手写原有配置只读，可连接、复制、完整测试；不能�
   await openDetail(page, app, rawOpen);
   await expect(page.getByText('原有手写配置（只读）')).toBeVisible();
   await expect(page.getByRole('button', { name: '交给本程序管理', exact: true })).toBeVisible();
-  await expect(page.getByText('还没做过完整 5 项测试')).toBeVisible();
+  await expect(page.getByText('还没做过完整 6 项测试')).toBeVisible();
   await expect(page.getByText('仅确认了端口已通。')).toBeVisible();
   await expect(page.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
@@ -173,7 +178,7 @@ test('O5: 手写原有配置只读，可连接、复制、完整测试；不能�
   const before = checkCalls(app, rawOpen).length;
   await page.getByRole('button', { name: '完整测试' }).click();
   await expect.poll(() => checkCalls(app, rawOpen).length).toBe(before + 1);
-  await expect(page.getByText('5 项检查全部通过')).toBeVisible();
+  await expect(page.getByText('6 项检查全部通过')).toBeVisible();
   await expect(page.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
   expect(app.calls.some(r => r.body?.apply === true)).toBe(false);
 });
@@ -200,4 +205,24 @@ test('O13: 免密失效明确指出失败层，提供就地重新配对入口', 
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(banner).toBeVisible();
   expect(app.calls.some(r => r.body?.apply === true)).toBe(false);
+});
+
+test('SFTP 拒绝与免密登录分开显示，旧报告不推断握手成功', async ({ page, app }) => {
+  configure(app);
+  const rows = successReport(ok).Rows.slice(0, -1);
+  app.setTest(ok, report(ok, rows));
+  await openDetail(page, app, ok);
+  const retest = page.getByRole('button', { name: '再测一次' });
+  await retest.click();
+  await expect(retest).toBeEnabled();
+  await expect(checks(page).last()).toContainText('未执行');
+  app.setTest(ok, report(ok, [...rows, row('SFTP 子系统', 'FAIL', '未收到有效的 SFTP v3 VERSION 帧。',
+    '请检查对方 sshd 的 Subsystem sftp 配置、服务程序路径和日志。若对方使用 Windows，请在对方电脑运行 accept repair-sftp --json 预览。')]));
+  await retest.click();
+  await expect(checks(page).last()).toHaveClass('fail');
+  await expect(page.locator('.ph .pill')).toHaveText('SFTP 检查失败');
+  await expect(checks(page).last()).toContainText('Subsystem sftp');
+  await expect(checks(page).last()).toContainText('accept repair-sftp --json');
+  await expect(checks(page).filter({ hasText: '免密登录' })).toHaveClass('pass');
+  await expect(page.getByText('免密失效', { exact: true })).toHaveCount(0);
 });

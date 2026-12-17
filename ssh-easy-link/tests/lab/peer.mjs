@@ -36,7 +36,7 @@ export function generateLabKey() {
   return key;
 }
 
-export async function startPeer({ fault: initialFault = 'none', tempPassword = false } = {}) {
+export async function startPeer({ fault: initialFault = 'none', sftp = false, tempPassword = false } = {}) {
   let fault;
   function setFault(next) {
     if (!faults.has(next)) throw new RangeError('Unknown SSH lab fault');
@@ -107,7 +107,24 @@ export async function startPeer({ fault: initialFault = 'none', tempPassword = f
     client.on('error', () => client.end());
     client.on('authentication', authenticate);
     client.on('ready', () => client.on('session', acceptSession => {
-      acceptSession().on('exec', (accept, reject, { command }) => {
+      const session = acceptSession();
+      if (sftp) session.on('subsystem', (accept, reject, { name }) => {
+        if (name !== 'sftp') return reject();
+        const channel = accept();
+        let init = '';
+        channel.on('data', chunk => {
+          init += chunk.toString('hex');
+          if (init === '000000050100000003') {
+            events.push('sftp');
+            channel.write(Buffer.from('000000050200000003', 'hex'));
+          }
+        });
+        channel.once('end', () => {
+          channel.exit(0);
+          channel.end();
+        });
+      });
+      session.on('exec', (accept, reject, { command }) => {
         const parsed = parseCommand(command);
         if (!parsed) return reject();
         execute(client, accept(), parsed);

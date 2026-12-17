@@ -7,7 +7,7 @@ import type {
   ReportRow,
 } from './types';
 
-export type StageName = 'ssh -G' | 'TCP' | '主机校验' | '公钥认证' | 'whoami';
+export type StageName = 'ssh -G' | 'TCP' | '主机校验' | '公钥认证' | 'whoami' | 'SFTP 子系统';
 
 export interface StageSpec {
   readonly stage: StageName;
@@ -32,6 +32,7 @@ export const STAGES: readonly StageSpec[] = [
     quickFailState: 'auth_failed',
   },
   { stage: 'whoami', label: '账号与主机匹配', technical: '' },
+  { stage: 'SFTP 子系统', label: 'SFTP 子系统', technical: '' },
 ];
 
 const stageByQuickMap: Partial<Record<HostDisplayStatus, StageName>> = {};
@@ -65,6 +66,7 @@ export interface CheckItemRow {
   state: CheckVisualState;
   label: string;
   detail: string;
+  remedy?: string;
 }
 
 const QUICK_FAIL_DETAIL: Partial<Record<StageName, string>> = {
@@ -104,6 +106,7 @@ function formatReportStage(
     state: pass ? 'pass' : fail ? 'fail' : 'wait',
     label: spec.label,
     detail,
+    ...(spec.stage === 'SFTP 子系统' && fail && row.Remedy ? { remedy: row.Remedy } : {}),
   };
 }
 
@@ -121,7 +124,7 @@ function buildFallbackStageRow(
   afterFailure: boolean,
 ): CheckItemRow {
   if (!failedStage) {
-    return host.lastTest?.success
+    return host.lastTest?.success && spec.stage !== 'SFTP 子系统'
       ? { state: 'pass', label: spec.label, detail: passTechnicalDetail(spec, host) }
       : { state: 'wait', label: spec.label, detail: '未执行' };
   }
@@ -174,7 +177,7 @@ export function deriveFullTestOutcome(
   failureMessage: string | null;
 } {
   const failRow = report.Rows?.find(row => row.State === 'FAIL');
-  const mappedState = report.Success
+  const mappedState = report.Success || failRow?.Stage === 'SFTP 子系统'
     ? 'ok'
     : failRow
       ? STATE_BY_STAGE[failRow.Stage]
@@ -194,7 +197,7 @@ export function deriveFullTestOutcome(
   );
 
   const quickResult: QuickCheckResult | null = mappedState
-    ? { alias, state: mappedState, why: failRow?.Detail }
+    ? { alias, state: mappedState, why: mappedState === 'ok' ? undefined : failRow?.Detail }
     : null;
 
   const failureMessage = report.Success

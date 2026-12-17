@@ -5,7 +5,7 @@
 ## 基线前置
 
 - 用 SKILL.md 的隔离变量启动实例。数据目录是空沙箱，不接入个人实例。
-- 网页用例由 `ssh-easy-link/e2e/<m2|m3|m4>/fixtures.mjs` 提供模拟主机、检查结果和本机状态。那是假引擎。真实引擎只走 `verify.instance`、`verify.ssh` 和 SKILL.md 的 Launch 方式 B。
+- 网页用例由 `ssh-easy-link/e2e/<m2|m3|m4>/fixtures.mjs` 提供模拟主机、检查结果和本机状态。真实引擎可用 `verify.instance`、`verify.ssh`、Launch 方式 B 或正式程序的沙箱测试驱动。
 - CLI 与备份用例使用 `tests/m1/helpers.mjs` 的 `sandbox()` 临时目录。
 - 每轮用新的 `SSH_EASY_LINK_HOME` 和 `SSH_EASY_LINK_DATA`。并发运行不共享状态。
 
@@ -40,6 +40,7 @@
 ## 功能
 
 - [我能连的电脑](./hosts.md)：启动、侧栏主机树、列表排序、详情、终端连接、主机管理、外观。
+- [Windows SFTP](./sftp.md) 覆盖安装、完整测试、系统 Path 修复和恢复。
 - [连一台新电脑](./pairing.md)：双卡、地址探测、引导命令、配对、修复、故障处理、退出后复连。
 - [别人连我](./inbound.md)：多网卡地址、服务开关、自检、密码登录、来源限制、端口、授权钥匙、提权。
 - [备份与恢复](./backups.md)：列表、恢复弹窗、文件回读、口令超时、跨平台产物。

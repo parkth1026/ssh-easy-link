@@ -33,6 +33,6 @@ Preconditions:
 ## Gotchas
 
 - 空沙箱没有恢复入口。网页测试提供 v1 和 v2 样本，只验证界面和请求。文件恢复以第 3 步的 Windows 沙箱回读为准，该用例不覆盖 `accept restore`。
-- 恢复范围限于清单记录的文件和相关规则。服务安装状态不会还原。
+- 文件备份恢复清单记录的文件和相关规则。服务安装状态不会还原。系统 Path 备份只能在管理员终端恢复，见 [SFTP 验证](sftp.md)。
 - 交叉编译和模拟执行器证明不了 Linux 或 macOS 真机行为。
 - `run.toml`、`README` 和 `ssh-easy-link/SKILL.md` 仍写三个平台产物。`linux-arm64` 已在 `scripts/build.mjs` 和 `tests/m5/build.test.mjs` 里。以脚本为准。

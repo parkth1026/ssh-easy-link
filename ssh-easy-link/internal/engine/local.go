@@ -1645,6 +1645,14 @@ func WebRestoreBackup(ctx context.Context, id string, body map[string]any) WebRe
 	if err != nil {
 		return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
 	}
+	if m.MachinePath != nil {
+		r := NewReport()
+		r.Role = "restore"
+		r.Action = "restore"
+		r.Add("恢复", "FAIL", "系统 Path 备份只能在管理员终端恢复。请先运行 accept restore --manifest <manifest.json> --json 预览。", "")
+		r.Meta.Set("needsAdmin", true)
+		return WebJSON(200, r)
+	}
 	e := New(CurrentPaths())
 	needsAdmin, inspectErr := e.inspectRestoreManifest(m)
 	if apply && inspectErr != nil {

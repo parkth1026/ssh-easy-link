@@ -16,7 +16,7 @@ Go 单文件程序，内嵌本地网页界面与 `--json` CLI（`SchemaVersion=2
 
 | 平台 | 单文件产物 | 二进制形态 | 数据与备份目录 |
 | --- | --- | --- | --- |
-| Windows x64 | `dist/ssh-easy-link.exe` | PE GUI 子系统，双击无黑窗，终端 `AttachConsole` 与管道 `--json` 输出完整 | `%LOCALAPPDATA%\WindowsSshLink`，与 C# 2.1 共用目录，v2 备份互通 |
+| Windows x64 | `dist/ssh-easy-link.exe` | PE GUI 子系统，双击无黑窗，终端 `AttachConsole` 与管道 `--json` 输出完整 | `%LOCALAPPDATA%\WindowsSshLink`，与 C# 2.1 共用目录，v2 文件备份互通，系统 Path 备份除外 |
 | Linux x64 | `dist/ssh-easy-link-linux-x64` | ELF x86-64 | `$XDG_DATA_HOME/ssh-easy-link`，未设环境变量时为 `~/.local/share/ssh-easy-link` |
 | macOS arm64 | `dist/ssh-easy-link-darwin-arm64` | Mach-O arm64 | `~/Library/Application Support/ssh-easy-link` |
 
@@ -34,7 +34,7 @@ Go 单文件程序，内嵌本地网页界面与 `--json` CLI（`SchemaVersion=2
 
 1. 始终传 `--json`，从 `stdout` 读取完整 JSON。
 2. 退出码 `0` 代表无 `FAIL`，`1` 代表失败，`2` 代表仅输出计划且未做任何修改。`Executed=false` 不代表成功。出现 `WARN` 或 `UNKNOWN` 时向用户如实说明。
-3. **两段式变更。** 全部 19 个改动类动作（`serve`、`link`、`setup`、`trust`、`keygen`、`agent`、`restore`、`rename`、`edit`、`retrust`、`repair`、`remove`、`adopt`、`stop`、`autostart`、`password-login`、`firewall`、`port`、`revoke`）默认只输出计划（退出码 `2`）。必须先不带 `--apply` 运行，读取**全部** `State="PLAN"` 的行（计划为每步一行，只读 `Rows[0]` 会漏看后续步骤）并核对 `Meta.needsAdmin`。获得用户授权后，再加 `--apply` 执行。
+3. **两段式变更。** 全部 20 个改动类动作（`serve`、`link`、`setup`、`trust`、`keygen`、`agent`、`restore`、`rename`、`edit`、`retrust`、`repair`、`remove`、`adopt`、`stop`、`autostart`、`password-login`、`firewall`、`port`、`revoke`、`repair-sftp`）默认只输出计划（退出码 `2`）。必须先不带 `--apply` 运行，读取**全部** `State="PLAN"` 的行（计划为每步一行，只读 `Rows[0]` 会漏看后续步骤）并核对 `Meta.needsAdmin`。获得用户授权后，再加 `--apply` 执行。
 4. **错误分级。** 失败时读取第一个 `State="FAIL"` 的行（`Stage`、`Detail`、`Remedy`）：
    - `Stage="参数/环境错误"` 表示未知动作、未知或重复选项、缺少必填参数。
    - `Stage="操作错误"` 表示参数合法但前置条件不成立，计划阶段直接返回退出码 `1` 且不出计划。`Meta.code` 给出机器可读原因：`NO_SUCH_HOST`、`NOT_MANAGED`（手写条目需先 `adopt`）、`INVALID_FIELD`（`Meta.field` 指出字段）、`NO_AUTHORIZED_KEYS`、`BUSY`、`NEEDS_ADMIN`。
@@ -64,8 +64,8 @@ node "$HOME/.agents/skills/rdm-cli/scripts/rdm-bridge.mjs" resolve --query "<关
 | --- | --- | --- |
 | `connect list [--check]` | 只读 | 列出 `~/.ssh/config` 全部具体 `Host`（排除 `*`、通配符、`!` 否定与 `Match`；`Include` 文件只读按手写列出）。加 `--check` 并发探活（每台 3 秒超时，绝不弹密码）：受管主机 `mode:"pubkey"` 返回 `ok` / `unreachable` / `hostkey_changed` / `auth_failed`；手写条目 `mode:"tcp"` 返回 `port_open` / `unreachable`。 |
 | `connect link --host <IP> --user <账号> [--port N] [--alias A] [--fingerprint SHA256:…] [--key-path K]` | 改动 | 交互终端输一次密码，完成公钥部署、写入 `known_hosts` 与受管 `Host` 区块、6 项免密复测，并自动关回被连接端临时开启的密码登录。默认 TOFU 显示指纹；传 `--fingerprint` 时严格比对。 |
-| `connect test --alias <A> [--key-path K]` | 只读 | 按顺序验证 `ssh -G`、`TCP`、`主机校验`、`公钥认证`、`whoami`、`hostname`（禁用 `ProxyJump`），结果记入 `last-tests.json`。 |
-| `connect test --target-file <F> [--key-path K] [--check-codex]` | 只读 | 基于 `accept export` 导出的目标文件执行 6 项连通验证；`--check-codex` 附加检查远端 `codex` 命令。 |
+| `connect test --alias <A> [--key-path K]` | 只读 | 完整成功报告有 7 行。依次检查 `ssh -G`、`TCP`、主机校验、公钥认证、`whoami`、`hostname` 和 SFTP v3 握手。禁用 `ProxyJump`，结果记入 `last-tests.json`。握手不读写远端文件，也不验证上传权限。 |
+| `connect test --target-file <F> [--key-path K] [--check-codex]` | 只读 | 读取 `accept export` 导出的目标文件。完整成功报告有 6 行。依次检查有效配置、TCP、严格主机校验与公钥登录（合并为一行）、`whoami`、`hostname` 和 SFTP v3 握手。握手不验证上传权限。`--check-codex` 另查远端 `codex --version`。 |
 | `connect rename --alias <A> --new-alias <B>` | 改动 | 原地改写受管区块别名，`known_hosts` 与文件其余字节不变。 |
 | `connect edit --alias <A> [--host IP] [--port N] [--user U] [--fingerprint SHA256:…]` | 改动 | 修改受管连接地址、端口或账号；地址或端口变化时更新 `known_hosts`（传 `--fingerprint` 时先比对）。 |
 | `connect retrust --alias <A> --fingerprint <SHA256:…>` | 改动 | 对方重装系统后替换 `known_hosts` 中对应主机指纹。 |
@@ -77,7 +77,7 @@ node "$HOME/.agents/skills/rdm-cli/scripts/rdm-bridge.mjs" resolve --query "<关
 | `connect agent` | 改动 | 启动并配置本机 `ssh-agent` 服务（Windows 需管理员）。 |
 | `connect trust --target-file <F> --fingerprint <SHA256:…>` | 改动 | 手工交接流程：校验指纹并写入 `known_hosts`。 |
 | `connect setup --target-file <F> [--key-path K]` | 改动 | 手工交接流程：按目标文件写入受管 `~/.ssh/config` 区块。 |
-| `connect restore --manifest <manifest.json>` | 改动 | 恢复本机当前操作员的一份 v2 备份（恢复前先自动备份现状）。 |
+| `connect restore --manifest <manifest.json>` | 改动 | 恢复本机当前操作员的一份 v2 文件备份。恢复前先备份现状。系统 Path 备份只允许用 `accept restore`。 |
 
 #### 发起端故障分流
 
@@ -99,16 +99,17 @@ node "$HOME/.agents/skills/rdm-cli/scripts/rdm-bridge.mjs" resolve --query "<关
 | `accept port --port <1-65535>` | 改动 | 修改 `sshd_config` 监听端口、放行新端口防火墙规则并重启自检。 |
 | `accept setup --public-key-file <pub>` | 改动 | 向本机当前账号（或管理员公钥文件）追加一条授权公钥并修复文件权限。 |
 | `accept setup --peer-ip <IP> --user <账号> [--port N] --public-key-file <pub>` | 改动 | 手工交接流程：完整配置本机 `sshd`、指定账号授权公钥、权限与限定来源防火墙规则。 |
+| `accept repair-sftp [--user U --peer-ip IP] [--apply]` | 改动 | Windows 上预览全局及指定账号的有效配置。`sftp-server.exe`、`sftp-server` 和 `internal-sftp` 都检查系统 Path。目录已存在时只报告该事实，请用 `connect test` 复测。目录缺失且检查通过时只追加受信任的 OpenSSH 服务目录。保留 `-R` 只读限制，拒绝自定义命令。管理员执行前自动备份。用 `accept restore` 撤销，Path 已变化时拒绝覆盖。不重启服务。新会话复测握手不代表可上传。 |
 | `accept revoke --fingerprint <SHA256:…>` | 改动 | 按指纹从本机授权钥匙文件中移除对应公钥并修复文件权限。 |
 | `accept check [--peer-ip IP] [--user U] [--port N] [--public-key-file pub]` | 只读 | 检查本机 `sshd` 服务、端口监听、防火墙规则与授权钥匙文件权限。 |
 | `accept export --peer-ip <IP> --user <U> --local-ip <IP> --alias <A> [--port N] --out-file <F>` | 只读 | 导出本机主机指纹与连接参数 JSON 供发起端手工交接使用。 |
-| `accept restore --manifest <manifest.json>` | 改动 | 恢复被连接端的一份 v2 备份（涉及 `sshd_config` 或防火墙时需管理员 / root）。 |
+| `accept restore --manifest <manifest.json>` | 改动 | 恢复被连接端的一份 v2 备份。涉及 `sshd_config`、防火墙或系统 Path 时需要管理员或 root 权限。 |
 | `backups` | 只读 | 按时间倒序列出全部备份 `{"backups":[{id, time, what, format, files, restorable, manifest}]}`；`format:1` 为旧脚本备份（`restorable:false`）。 |
 
 ## 三平台被连接端边界
 
 - **Windows。** 管理 `sshd` 服务、`WindowsSshLink-Any-<端口>` 防火墙规则，以及 `administrators_authorized_keys`（仅允许 `SYSTEM` 与 `Administrators`）和普通用户 `authorized_keys` 的 DACL。网页路径需管理员时，通过 `ShellExecuteExW`（`runas`）按需单次拉起 `ssh-easy-link.exe accept … --apply --json`。用户在 UAC 框点「否」返回 `FAIL` 且文件零改动。
-- **Windows 引导命令（两条 step）。** `GET /api/pair/bootstrap?os=windows&port=N` 返回 `steps`：`install`（`安装 OpenSSH`：已装 `sshd` 则跳过；否则 `winget` Preview 10.4.0.0 限时 180 秒 → 官方 GitHub MSI 固定 SHA256 与 Microsoft 签名校验后 `ADDLOCAL=Server` 静默安装 → DISM FoD 兜底）与 `config`（`配置并开启 SSH`：要求 `sshd` 已存在，改写 `sshd_config`、放行防火墙、启动服务并回显地址账号）。每条命令为单行 `powershell -nop -ep Bypass -c "..."`，内层零 `$`、`%`、反引号、双引号与 CR/LF，兼容 cmd.exe、Windows PowerShell 5.1 与 pwsh 7；每条少于 2000 个 UTF-16 单元且少于 2000 个 UTF-8 字节。复制用 `POST /api/clipboard` `purpose:"bootstrap"` 加 `step`（`install`/`config`；省略或空串取第一条）。
+- **Windows 引导命令（两条 step）。** `GET /api/pair/bootstrap?os=windows&port=N` 返回 `steps`：`install`（`安装 OpenSSH`：已装 `sshd` 则跳过；否则 `winget` Preview 10.4.0.0 限时 180 秒 → 官方 GitHub MSI 固定 SHA256 与 Microsoft 签名校验后 `ADDLOCAL=Client,Server` 静默安装（额外安装 OpenSSH 客户端。MSI 默认将安装目录加到系统 `PATH` 前端，可能改变同名命令的查找优先级） → DISM FoD 兜底）与 `config`（`配置并开启 SSH`：要求 `sshd` 已存在，改写 `sshd_config`、放行防火墙、启动服务并回显地址账号）。每条命令为单行 `powershell -nop -ep Bypass -c "..."`，内层零 `$`、`%`、反引号、双引号与 CR/LF，兼容 cmd.exe、Windows PowerShell 5.1 与 pwsh 7；每条少于 2000 个 UTF-16 单元且少于 2000 个 UTF-8 字节。复制用 `POST /api/clipboard` `purpose:"bootstrap"` 加 `step`（`install`/`config`；省略或空串取第一条）。
 - **Linux。** 通过 `systemctl` 管理 `sshd` 或 `ssh` 服务，使用 `ufw` 或 `firewalld` 放行端口，并以 `chmod 700 ~/.ssh` 与 `chmod 600 ~/.ssh/authorized_keys` 锁紧权限。网页路径需 root 时，按需单次调用 `pkexec`（无图形环境回退 `sudo`）提权，主进程不常驻 root。
 - **macOS。** `accept status` 只读探测远程登录状态并返回 `managedBy:"system-settings"`，不调用需要完全磁盘访问权限的命令。所有改服务类命令（`serve`、`stop`、`autostart`、`password-login`、`firewall`、`port`）不改系统设置，只返回前往「系统设置 → 通用 → 共享 → 远程登录」的操作引导。macOS 作为发起端（`connect`）的能力与 Windows、Linux 一致。
 
@@ -116,7 +117,8 @@ node "$HOME/.agents/skills/rdm-cli/scripts/rdm-bridge.mjs" resolve --query "<关
 
 - **密码零落盘。** 代理不得代输密码，不得把密码写入命令行参数、文件或日志。CLI 的 `connect link --apply` 与 `connect repair --apply` 只能由用户在自己的交互终端向 OpenSSH 原生提示输入密码。网页路径仅在 `/api/pair/link` 与 `/api/hosts/{alias}/repair`（`apply:true`）请求体接收用户输入：先确认 TCP 连通（端口未通立即中止，不触发 askpass），再用 `ssh-keyscan` 预写 `known_hosts`，最后经 `127.0.0.1` 一次性内存令牌接口驱动 `SSH_ASKPASS`（配 `StrictHostKeyChecking=yes` 与 `SSH_ASKPASS_REQUIRE=force`）。密码全程留在内存，用后清零。
 - **剪贴板防泄露与防死锁。** 复制动作一律由后端执行，`purpose:"bootstrap"` 只接受 `os`、`port` 与可选的 `step`（未知 step 返回 400 `INVALID_FIELD`，不接受外部 `text`）。引导命令写入 `CanIncludeInClipboardHistory=0` 与 `CanUploadToCloudClipboard=0`（不进剪贴板历史与云同步；Windows 每条单行双壳引导命令少于 2000 字符，防止 Win10 PSReadLine 崩溃）。完成页连接命令 `ssh <别名>` 由独立短命子进程写入 `ExcludeClipboardContentFromMonitorProcessing`，驱逐远程桌面（RDM、`mstsc`）延迟渲染句柄以防跨端剪贴板死锁。剪贴板被其他进程占用时返回占用进程名并回退手动复制框。
-- **配置与备份边界。** 别名支持中文、字母、数字、`_`、`-`、`.`（1 至 63 字符，首字符非 `-`）。改写 `~/.ssh/config` 保留原换行符与 UTF-8 无 BOM，未经 `adopt` 不改手写条目。每次 `--apply` 改本机文件前写入含原始字节、权限或 DACL、SHA256 与变更摘要的 v2 备份。`restore` 仅恢复备份记录的文件与该次新建的防火墙规则，不是操作系统完整回滚（不卸载系统组件、不回退服务安装状态）。程序不重建主机密钥、不改默认 Shell、不跨账号提权。
+- **配置与备份边界。** 别名支持中文、字母、数字、`_`、`-`、`.`（1 至 63 字符，首字符非 `-`）。改写 `~/.ssh/config` 保留原换行符与 UTF-8 无 BOM，未经 `adopt` 不改手写条目。每次 `--apply` 改本机文件前写入含原始字节、权限或 DACL、SHA256 与变更摘要的 v2 备份。常规恢复只还原记录的文件并撤销该次新建的防火墙规则。恢复不卸载系统组件，也不回退服务安装状态。程序不重建主机密钥、不改默认 Shell、不跨账号提权。
+- **Windows 系统 Path 例外。** `repair-sftp` 使用独立的 v2 `MachinePath` 条目，记录变更前后的存在状态、注册表类型、未展开的原文及服务目录。它不能与文件或防火墙规则混用。仅当前操作员可在管理员终端通过 `accept restore --manifest <manifest.json>` 预览并按两段式执行。网页不支持该恢复。执行前先备份现状，只反向应用记录的目录变更。当前 Path 或服务目录与记录不符时拒绝覆盖。
 
 ## 构建、自动化测试与真机验收
 

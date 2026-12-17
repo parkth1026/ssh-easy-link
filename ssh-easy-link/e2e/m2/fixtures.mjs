@@ -69,6 +69,7 @@ const successfulRows = [
   row('公钥认证', 'PASS', '免密登录'),
   row('whoami', 'PASS', 'xiaoming'),
   row('hostname', 'PASS', 'DEMO-PC'),
+  row('SFTP 子系统', 'PASS', 'SFTP v3 握手成功，未测试写入权限。'),
 ];
 const defaultTest = alias => {
   const host = HOSTS.find(h => h.alias === alias);

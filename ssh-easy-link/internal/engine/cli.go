@@ -22,7 +22,7 @@ var Help = Product + " " + Version + ` — 把两台电脑用 SSH 连起来（�
 
 管理已保存的连接（发起端）：
   connect list [--check]                         列出 ~/.ssh/config 里的全部连接；--check 并发快速检查（每台 3 秒）
-  connect test --alias A                         完整测试一台：ssh -G、TCP、主机校验、公钥认证、whoami/hostname
+  connect test --alias A                         完整测试一台：ssh -G、TCP、主机校验、公钥认证、whoami/hostname、SFTP 握手（不测试写入）
   connect rename --alias A --new-alias B         改名（受管连接）
   connect edit --alias A [--host IP] [--port N] [--user NAME] [--fingerprint SHA256:...]
   connect retrust --alias A --fingerprint SHA256:...   对方重装系统后重新信任新指纹
@@ -39,6 +39,7 @@ var Help = Product + " " + Version + ` — 把两台电脑用 SSH 连起来（�
   accept firewall [--peer-ip IP,...]             更新防火墙允许连入的来源 IP（留空表示同网络任何电脑）
   accept port --port N                           修改本机 SSH 端口、放行防火墙并重启服务
   accept setup --public-key-file key.pub         添加一把授权公钥并修复权限
+  accept repair-sftp [--user U --peer-ip IP]     检查 Windows SFTP，仅补齐系统 Path
   accept revoke --fingerprint SHA256:...         删除一把授权公钥并修复权限
 
 进阶（不允许密码登录时，手工交接公钥与目标文件）：
@@ -48,7 +49,7 @@ var Help = Product + " " + Version + ` — 把两台电脑用 SSH 连起来（�
   accept export --peer-ip IP --user NAME --local-ip IP --alias NAME --out-file target.json
   connect trust --target-file target.json --fingerprint SHA256:完整指纹
   connect setup --target-file target.json
-  connect test --target-file target.json [--check-codex]
+  connect test --target-file target.json [--check-codex]  SFTP 握手（不测试写入）
   <connect|accept> restore --manifest <本机备份 manifest.json>
 
   --apply             执行变更；改动类命令默认只出计划（每步一行 PLAN）

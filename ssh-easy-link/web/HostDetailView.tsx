@@ -138,7 +138,10 @@ export function ChecksList({ checks }: { checks: CheckItemRow[] }) {
             <Icon name={CHECK_ICONS[item.state]} />
           </span>
           <span className="check-label">{t(item.label)}</span>
-          <span className="d">{t(item.detail)}</span>
+          <span className="d">
+            {t(item.detail)}
+            {item.remedy && <><br />{t(item.remedy)}</>}
+          </span>
         </li>
       ))}
     </ul>
@@ -188,7 +191,7 @@ function DetailCheckPanel({
             <Icon name="check" />
           </span>
           <div className="grow">
-            <div className="t">{t('5 项检查全部通过')}</div>
+            <div className="t">{t('6 项检查全部通过')}</div>
             <div className="d">{t(`上次测试：${lastTime}`)}</div>
           </div>
           {testButton}
@@ -209,7 +212,7 @@ function DetailCheckPanel({
       <div className="card">
         <div className="row">
           <div className="grow">
-            <div className="t">{t('还没做过完整 5 项测试')}</div>
+            <div className="t">{t('还没做过完整 6 项测试')}</div>
             <div className="d">{t(untestedSummaryText(status))}</div>
           </div>
           <button type="button" className="btn sm" onClick={onFullTest}>
@@ -500,6 +503,7 @@ export function HostDetailView({
   const { t } = useI18n();
   const raw = !host.managed;
   const checks = computeDetailChecks(host, running, report, status);
+  const sftpFailed = checks.some(item => item.label === 'SFTP 子系统' && item.state === 'fail');
   const unhealthy = isUnhealthyDetail(status, checks, running);
   const hasTest = Boolean(report || host.lastTest);
   const lastTime = report?.Time ?? host.lastTest?.time ?? '刚刚';
@@ -522,7 +526,7 @@ export function HostDetailView({
           </p>
         </div>
         <div className="acts">
-          <StatusPill status={status} />
+          {sftpFailed ? <span className="pill warn">{t('SFTP 检查失败')}</span> : <StatusPill status={status} />}
         </div>
       </div>
 

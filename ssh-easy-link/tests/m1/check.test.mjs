@@ -135,11 +135,11 @@ describe('connect list --check', () => {
 describe('connect test --alias', () => {
   const stages = report => report.Rows.map(r => `${r.Stage}:${r.State}`);
 
-  test('ok：5 项检查（ssh -G、TCP、主机校验、公钥认证、whoami/hostname）全部通过，并记下 lastTest', async () => {
+  test('ok：6 项检查（含 SFTP 握手）全部通过，并记下 lastTest', async () => {
     setup(key => managedBlock('okhost', { ip: '127.0.0.1', port: openPort, user: 'xiaoming', key }), { mode: 'ok' });
     const r = await runAsync(['connect', 'test', '--alias', 'okhost', '--json'], { env: box.env, timeout: 60000 });
     expect(r.code).toBe(0);
-    expect(stages(r.json)).toEqual(['ssh -G:PASS', 'TCP:PASS', '主机校验:PASS', '公钥认证:PASS', 'whoami:PASS', 'hostname:PASS']);
+    expect(stages(r.json)).toEqual(['ssh -G:PASS', 'TCP:PASS', '主机校验:PASS', '公钥认证:PASS', 'whoami:PASS', 'hostname:PASS', 'SFTP 子系统:PASS']);
     expect(r.json.Meta.Alias).toBe('okhost');
     expectSafeCalls();
     const list = run(['connect', 'list', '--json'], { env: box.env });

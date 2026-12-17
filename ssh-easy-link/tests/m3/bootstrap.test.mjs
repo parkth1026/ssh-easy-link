@@ -269,7 +269,7 @@ test('AC-001 Windows 两条引导命令在端口 1/22/2222/65535 均少于 2000 
           'Get-AuthenticodeSignature',
           'Microsoft Corporation',
           'msiexec.exe',
-          'ADDLOCAL=Server',
+          'ADDLOCAL=Client,Server',
           'dism.exe',
           'OpenSSH.Server~~~~0.0.1.0',
           'UseWUServer',
@@ -492,6 +492,10 @@ test('AC-001 Windows 安装命令按 winget -> 官方 MSI -> DISM 顺序兜底�
       SEL_MOCK_DISM_EXIT: '0',
     });
     expect(msiOk.status).toBe(0);
+    const features = msiOk.lines
+      .filter(line => line.startsWith('start:msiexec.exe:'))
+      .flatMap(line => line.split(/[\s|]+/).filter(arg => arg.startsWith('ADDLOCAL=')));
+    expect(features).toEqual(['ADDLOCAL=Client,Server']);
     expect(msiOk.stdout).toContain('安装完成');
     expect(msiOk.lines.some(line => line.startsWith('start:dism'))).toBe(false);
     expect(fs.existsSync(msiOk.msiPath)).toBe(false);

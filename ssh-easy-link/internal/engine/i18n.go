@@ -80,7 +80,7 @@ Recommended two-step setup (enter password only once):
 
 Manage saved connections (initiator):
   connect list [--check]                         List all hosts in ~/.ssh/config; --check runs concurrent 3s probes
-  connect test --alias A                         Full test: ssh -G, TCP, host key check, public-key auth, whoami/hostname
+  connect test --alias A                         Full test: ssh -G, TCP, host key check, public-key auth, whoami/hostname, SFTP handshake (no write test)
   connect rename --alias A --new-alias B         Rename a managed connection
   connect edit --alias A [--host IP] [--port N] [--user NAME] [--fingerprint SHA256:...]
   connect retrust --alias A --fingerprint SHA256:...   Trust new host key fingerprint after remote OS reinstall
@@ -97,6 +97,7 @@ Manage local incoming access (accept):
   accept firewall [--peer-ip IP,...]             Update firewall allowed source IPs (omit or empty for any computer on same network)
   accept port --port N                           Change local SSH port, update firewall, and restart service
   accept setup --public-key-file key.pub         Add an authorized public key and fix file permissions
+  accept repair-sftp [--user U --peer-ip IP]     Check Windows SFTP and append only a missing machine Path entry
   accept revoke --fingerprint SHA256:...         Remove an authorized public key and fix file permissions
 
 Advanced (manual public-key & target-file handoff when password login is prohibited):
@@ -106,7 +107,7 @@ Advanced (manual public-key & target-file handoff when password login is prohibi
   accept export --peer-ip IP --user NAME --local-ip IP --alias NAME --out-file target.json
   connect trust --target-file target.json --fingerprint SHA256:FULL_FINGERPRINT
   connect setup --target-file target.json
-  connect test --target-file target.json [--check-codex]
+  connect test --target-file target.json [--check-codex]  SFTP handshake (no write test)
   <connect|accept> restore --manifest <local backup manifest.json>
 
   --apply             Execute changes; mutating commands output PLAN rows only by default
@@ -131,6 +132,7 @@ var enStageDict = map[string]string{
 	"保存报告":        "Save report",
 	"变更计划":        "Change plan",
 	"主机校验":        "Host key check",
+	"SFTP 子系统":    "SFTP subsystem",
 	"公钥认证":        "Public-key auth",
 	"密码认证":        "Password auth",
 	"公钥放置":        "Key install",
@@ -269,14 +271,27 @@ var enDict = map[string]string{
 	"备份包含非受管路径，拒绝恢复。":                                    "Backup contains unmanaged file paths; refusing to restore.",
 	"备份含未知规则。":                                           "Backup contains unrecognized firewall rules.",
 	"备份版本、所属电脑或操作员不匹配。":                                  "Backup version, computer, or operator SID does not match this system.",
-	"备份条目无效。":                                            "Invalid backup manifest entry.",
-	"备份路径必须为绝对路径。":                                       "Backup file paths must be absolute.",
-	"备份不完整或字节校验失败。":                                      "Backup is incomplete or SHA256 verification failed.",
-	"备份缺少 ACL。":                                          "Backup entry is missing ACL metadata.",
-	"备份 ACL 无法解析。":                                       "Backup ACL metadata could not be parsed.",
-	"备份包含重复路径。":                                          "Backup manifest contains duplicate file paths.",
-	"旧版 v1 备份只能查看，不支持自动恢复。":                              "Legacy v1 backups are view-only and cannot be restored automatically.",
-	"找不到这份备份。":                                           "Backup not found.",
+	unsupportedSFTP: "A trusted Windows OpenSSH service is required.",
+	unsafeSFTP:      "Cannot verify the default SFTP configuration. Check Subsystem sftp, ForceCommand and account matching rules.",
+	unsafePath:      "Cannot safely append to the machine Path. Check permissions, conflicting binaries, variables and length.",
+	stalePath:       "The machine Path or OpenSSH directory differs from the backup. Refusing to overwrite it.",
+	failedPath:      "Machine Path update or verification failed. Preview again and check the backup.",
+	pathPlan:        "The machine Path lacks the OpenSSH service directory. Back up Path and append the OpenSSH service directory.",
+	pathRestore:     "Back up the current machine Path and undo the recorded OpenSSH directory change.",
+	pathDone:        "Machine Path verified. No service was restarted. Run connect test in a new session. The handshake does not verify write access.",
+	readonlySFTP:    "SFTP is read-only because of -R.",
+	"系统 Path":       "Machine Path",
+	presentSFTP:     "The machine Path already contains the service directory. SFTP availability is unverified. Run connect test on the client.",
+	"请同时提供有效的 --user 和 --peer-ip。":  "Supply both a valid --user and --peer-ip.",
+	"请使用 accept restore 恢复系统 Path。": "Use accept restore for the machine Path.",
+	"备份条目无效。":                       "Invalid backup manifest entry.",
+	"备份路径必须为绝对路径。":                  "Backup file paths must be absolute.",
+	"备份不完整或字节校验失败。":                 "Backup is incomplete or SHA256 verification failed.",
+	"备份缺少 ACL。":                     "Backup entry is missing ACL metadata.",
+	"备份 ACL 无法解析。":                  "Backup ACL metadata could not be parsed.",
+	"备份包含重复路径。":                     "Backup manifest contains duplicate file paths.",
+	"旧版 v1 备份只能查看，不支持自动恢复。":         "Legacy v1 backups are view-only and cannot be restored automatically.",
+	"找不到这份备份。":                      "Backup not found.",
 
 	"连接被拒绝（端口没开）。":           "Connection refused (port closed).",
 	"主机不可达。":                 "No route to host.",
@@ -445,9 +460,15 @@ var enDict = map[string]string{
 	"主机校验未通过，不发送钥匙。":                        "Host key check failed; key not sent.",
 	"端口通但 SSH 握手失败；确认对方运行的是 SSH 服务。":        "TCP port is open but SSH handshake failed; verify an SSH server is running on that port.",
 	"握手未完成。": "SSH handshake incomplete.",
-	"对方电脑的主机指纹与 known_hosts 记录一致。":                  "Host key fingerprint matches known_hosts.",
-	"检查 IdentityFile 和对方的 authorized_keys。":         "Check local IdentityFile and remote authorized_keys.",
-	"已用钥匙免密登录（BatchMode，不会弹密码）。":                    "Logged in passwordlessly with key (BatchMode).",
+	"对方电脑的主机指纹与 known_hosts 记录一致。":          "Host key fingerprint matches known_hosts.",
+	"检查 IdentityFile 和对方的 authorized_keys。": "Check local IdentityFile and remote authorized_keys.",
+	"已用钥匙免密登录（BatchMode，不会弹密码）。":            "Logged in passwordlessly with key (BatchMode).",
+	"SFTP v3 握手成功，未测试写入权限。":                 "SFTP v3 handshake succeeded. Write access was not tested.",
+	"请检查对方 sshd 的 Subsystem sftp 配置、服务程序路径和日志。若对方使用 Windows，请在对方电脑运行 accept repair-sftp --json 预览。": "Check the remote sshd Subsystem sftp setting, server executable path and logs. On a Windows server, preview with accept repair-sftp --json.",
+	"无法启动 SSH 子进程。":                                 "Could not start the SSH process.",
+	"SFTP 握手或退出超时。":                                 "SFTP handshake or shutdown timed out.",
+	"SSH 子进程异常退出，SFTP 检查失败。":                        "The SSH process exited abnormally. SFTP check failed.",
+	"未收到有效的 SFTP v3 VERSION 帧。":                     "No valid SFTP v3 VERSION packet received.",
 	"公钥登录已通过，但读取对方电脑名失败。":                           "Public-key login succeeded, but reading remote hostname failed.",
 	"确认新地址和端口；读不到主机指纹就不改配置。":                        "Verify the new address and port; configuration is left unchanged when the host key cannot be read.",
 	"对方电脑开机并能连上后再重新信任。":                             "Power on the target computer and ensure it is reachable before re-trusting.",

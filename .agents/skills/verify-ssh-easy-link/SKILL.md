@@ -9,6 +9,8 @@ ssh-easy-link 是一个 Go 单文件程序。同一引擎有两个入口：本�
 
 先读[功能地图](features/README.md)选定入口，再按下方 Launch 启动。全部命令在仓库根目录执行。
 
+排查 Windows 上 SSH 登录成功但上传失败时，先走 [SFTP 验证](features/sftp.md)。分别记录登录、握手、文件写入和恢复的结果。
+
 ## 先选证明方式
 
 | 方式 | 用的程序 | 后端 | 能证明 | 不能证明 |
@@ -125,7 +127,7 @@ New-Item -ItemType Directory -Force "$sandbox\home\.ssh", "$sandbox\data" | Out-
 $env:SSH_EASY_LINK_HOME = "$sandbox\home"
 $env:SSH_EASY_LINK_DATA = "$sandbox\data"
 $env:NO_COLOR = '1'
-& .\ssh-easy-link\dist\ssh-easy-link.exe --version
+& .\ssh-easy-link\dist\ssh-easy-link.exe --version | Out-String
 "exit=$LASTEXITCODE"
 ```
 

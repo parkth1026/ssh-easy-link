@@ -19,36 +19,37 @@ import (
 )
 
 var (
-	mutating = []string{"serve", "link", "setup", "trust", "keygen", "agent", "restore", "rename", "edit", "retrust", "repair", "remove", "adopt", "stop", "autostart", "password-login", "firewall", "port", "revoke"}
+	mutating = []string{"serve", "link", "setup", "trust", "keygen", "agent", "restore", "rename", "edit", "retrust", "repair", "remove", "adopt", "stop", "autostart", "password-login", "firewall", "port", "revoke", "repair-sftp"}
 	allowed  = map[string][]string{
-		"accept serve":    {"port", "peer-ip"},
+		"accept serve":          {"port", "peer-ip"},
 		"accept stop":           {},
 		"accept autostart":      {"enabled"},
 		"accept password-login": {"enabled"},
 		"accept firewall":       {"peer-ip"},
 		"accept port":           {"port"},
+		"accept repair-sftp":    {"user", "peer-ip"},
 		"accept revoke":         {"fingerprint"},
 		"accept status":         {},
-		"connect link":    {"host", "user", "alias", "port", "key-path", "fingerprint"},
-		"accept check":    {"peer-ip", "user", "port", "public-key-file"},
-		"accept setup":    {"peer-ip", "user", "port", "public-key-file"},
-		"accept export":   {"peer-ip", "user", "port", "local-ip", "alias", "out-file"},
-		"connect check":   {"key-path"},
-		"connect setup":   {"target-file", "key-path"},
-		"connect test":    {"target-file", "alias", "key-path", "check-codex"},
-		"connect trust":   {"target-file", "fingerprint"},
-		"connect keygen":  {"key-path", "no-passphrase"},
-		"connect agent":   {},
-		"connect list":    {"check"},
-		"connect rename":  {"alias", "new-alias"},
-		"connect edit":    {"alias", "host", "port", "user", "fingerprint"},
-		"connect retrust": {"alias", "fingerprint"},
-		"connect repair":  {"alias", "key-path"},
-		"connect remove":  {"alias", "revoke-remote"},
-		"connect adopt":   {"alias"},
-		"connect restore": {"manifest"},
-		"accept restore":  {"manifest"},
-		"backups":         {},
+		"connect link":          {"host", "user", "alias", "port", "key-path", "fingerprint"},
+		"accept check":          {"peer-ip", "user", "port", "public-key-file"},
+		"accept setup":          {"peer-ip", "user", "port", "public-key-file"},
+		"accept export":         {"peer-ip", "user", "port", "local-ip", "alias", "out-file"},
+		"connect check":         {"key-path"},
+		"connect setup":         {"target-file", "key-path"},
+		"connect test":          {"target-file", "alias", "key-path", "check-codex"},
+		"connect trust":         {"target-file", "fingerprint"},
+		"connect keygen":        {"key-path", "no-passphrase"},
+		"connect agent":         {},
+		"connect list":          {"check"},
+		"connect rename":        {"alias", "new-alias"},
+		"connect edit":          {"alias", "host", "port", "user", "fingerprint"},
+		"connect retrust":       {"alias", "fingerprint"},
+		"connect repair":        {"alias", "key-path"},
+		"connect remove":        {"alias", "revoke-remote"},
+		"connect adopt":         {"alias"},
+		"connect restore":       {"manifest"},
+		"accept restore":        {"manifest"},
+		"backups":               {},
 	}
 	strictOptions = []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "ConnectTimeout=5", "ConnectionAttempts=1", "PreferredAuthentications=publickey",
 		"PasswordAuthentication=no", "KbdInteractiveAuthentication=no", "IdentitiesOnly=yes", "UpdateHostKeys=no", "ForwardAgent=no", "ClearAllForwardings=yes",
@@ -201,6 +202,10 @@ func (e *Engine) Execute(o *Options) error {
 }
 
 func (e *Engine) dispatch(o *Options, target *Target) error {
+	if o.Action == "repair-sftp" {
+		_, err := e.repairSFTP(o, true)
+		return err
+	}
 	if o.Role == "accept" && o.Action != "restore" {
 		if handled, err := e.platform.ApplyAccept(e, o); handled {
 			return err
@@ -299,6 +304,9 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		}
 		if o.Action != "firewall" && o.Has("peer-ip") && !isV4(o.Get("peer-ip", "")) {
 			return nil, usage("--peer-ip 必须为单一有效 IPv4。").withField("peerIp")
+		}
+		if o.Action == "repair-sftp" {
+			return e.repairSFTP(o, false)
 		}
 		if steps, handled, err := e.platform.PlanAccept(e, o); handled {
 			return steps, err
@@ -473,6 +481,9 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		m, dir, err := e.loadRestore(file)
 		if err != nil {
 			return nil, err
+		}
+		if m.MachinePath != nil {
+			return e.restoreMachinePath(o, m.MachinePath, false)
 		}
 		blocked, lockErr := e.checkRestoreLockout(m, dir)
 		if lockErr != nil {
@@ -723,7 +734,6 @@ func (e *Engine) trust(o *Options, t *Target) error {
 	return nil
 }
 
-// test is C# Engine.Test: effective config, TCP, strict key login, whoami, hostname (+ optional codex).
 func (e *Engine) test(o *Options, t *Target, key string) error {
 	r := e.Report
 	if err := e.verifyAlias(context.Background(), t); err != nil {
@@ -755,7 +765,11 @@ func (e *Engine) test(o *Options, t *Target, key string) error {
 	}
 	machineMatches := machine.ExitCode == 0 && (t.Computer == "" || strings.EqualFold(machine.Stdout, t.Computer))
 	r.Add("hostname", passFail(machineMatches), outputOf(machine), unless(machineMatches, "确认目标电脑名与导出连接文件一致。"))
-	if o.Has("check-codex") && userMatches && machineMatches {
+	if !userMatches || !machineMatches {
+		return nil
+	}
+	e.testSFTP(o, args)
+	if o.Has("check-codex") {
 		result, err := e.ssh(with(args, "codex --version"), 25*time.Second)
 		if err != nil {
 			return err
@@ -1733,6 +1747,9 @@ func (e *Engine) rollback(restart bool) {
 }
 
 func (e *Engine) inspectRestoreManifest(m *manifest) (bool, error) {
+	if m.MachinePath != nil {
+		return true, usage("请使用 accept restore 恢复系统 Path。").withField("manifest")
+	}
 	adminPaths, userPaths, err := e.platform.ManagedRestorePaths(e)
 	if err != nil {
 		return false, err
@@ -1774,6 +1791,9 @@ func (e *Engine) loadRestore(file string) (*manifest, string, error) {
 	dir := filepath.Dir(full)
 	if err := validateManifest(m, dir); err != nil {
 		return nil, "", err
+	}
+	if m.MachinePath != nil {
+		return m, dir, nil
 	}
 	needsAdmin, err := e.inspectRestoreManifest(m)
 	if err != nil {
@@ -1867,6 +1887,10 @@ func (e *Engine) restore(o *Options) error {
 	}
 	m, dir, err := e.loadRestore(file)
 	if err != nil {
+		return err
+	}
+	if m.MachinePath != nil {
+		_, err = e.restoreMachinePath(o, m.MachinePath, true)
 		return err
 	}
 	blocked, lockErr := e.checkRestoreLockout(m, dir)

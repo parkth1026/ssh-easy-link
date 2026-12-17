@@ -15,7 +15,7 @@ const report = (action, executed, rows, meta = {}) => ({
 const success = alias => report('test', true, [
   row('ssh -G','PASS','配置有效'), row('TCP','PASS','端口已通'),
   row('主机校验','PASS','主机指纹一致'), row('公钥认证','PASS','免密登录'),
-  row('whoami','PASS','xiaoming'), row('hostname','PASS','DEMO-PC'),
+  row('whoami','PASS','xiaoming'), row('hostname','PASS','DEMO-PC'), row('SFTP 子系统','PASS','SFTP v3 握手成功，未测试写入权限。'),
 ], {Alias:alias});
 const plan = (action, ...lines) => report(action, false, lines.map(s => row('变更计划','PLAN',s)), {needsAdmin:false});
 const fingerprints = {
@@ -152,7 +152,8 @@ for (const width of [1280, 700]) {
 
     await test.step('O2 / O3：通过时折叠；按再测一次进入正在测试', async () => {
       await detail(ALIASES.ok);
-      await expect(page.getByText('5 项检查全部通过',{exact:true})).toBeVisible();
+      await name(page,'再测一次').click();
+      await expect(page.getByText('6 项检查全部通过',{exact:true})).toBeVisible();
       await capture(page,testInfo,'O2',width);
       app.setTest(ALIASES.ok,success(ALIASES.ok),{hold:true});
       await name(page,'再测一次').click();
@@ -160,7 +161,7 @@ for (const width of [1280, 700]) {
       await expect(name(page,'再测一次')).toBeDisabled();
       await capture(page,testInfo,'O3',width);
       app.releaseTest();
-      await expect(page.getByText('5 项检查全部通过',{exact:true})).toBeVisible();
+      await expect(page.getByText('6 项检查全部通过',{exact:true})).toBeVisible();
     });
 
     await test.step('O6 / O7 / O9：修改与删除弹窗，保留确认流程', async () => {
