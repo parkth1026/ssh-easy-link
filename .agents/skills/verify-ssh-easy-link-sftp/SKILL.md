@@ -50,13 +50,13 @@ node .agents/skills/verify-ssh-easy-link-sftp/check.mjs
 
 ## 覆盖记录
 
-[coverage.json](coverage.json) 的 `baseCommit` 是核对时的 Git 基线。SFTP 功能当时尚未提交，实际核对版本以同文件的 SHA-256 为准。摘要按 UTF-8 读取，先将 CRLF 转为 LF。以下路径相对 `ssh-easy-link/internal/engine/`。
+[coverage.json](coverage.json) 的 `baseCommit` 是本次核对的提交。SHA-256 用来发现工作区相对该提交的源码漂移。摘要按 UTF-8 读取，先将 CRLF 转为 LF。以下路径相对 `ssh-easy-link/internal/engine/`。
 
 | 文件 | 覆盖函数 |
 | --- | --- |
 | `cli.go` | `RunCommand` |
 | `engine.go` | `Execute`、`plan`、`dispatch`、`loadRestore`、`restore` |
 | `backup.go` | `newSnapshot`、`save`、`readManifest`、`validateManifest` |
-| `sftp_repair.go` | `appended`、`valid`、`contains`、`repairSFTP`、`restoreMachinePath`、`changePath` 的沙箱路径 |
+| `sftp_repair.go` | `appended`、`valid`、`machinePathBinding`、`contains`、`repairSFTP`、`restoreMachinePath`、`changePath` 的沙箱路径 |
 
 只在核对新提交的函数、输入边界和读回结果，并重跑检查器及三个故障样本后，才更新基线与摘要。可用 `$maintain-formal-verification-skill` 复核覆盖范围。
