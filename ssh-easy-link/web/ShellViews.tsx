@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { PILL_META } from './checks';
+import { hostStatus, PILL_META } from './checks';
 import type { ApiClient } from './api';
 import { useI18n } from './i18n';
 import { TerminalSettings } from './TerminalSettings';
@@ -10,11 +10,25 @@ import type {
   HostDisplayStatus,
   HostItem,
   LocalIdentity,
-  QuickCheckResult,
   ThemeMode,
   ToastItem,
   ViewState,
 } from './types';
+
+export function CheckTime({ host, updating }: { host: HostItem; updating: boolean }) {
+  const { lang, t } = useI18n();
+  if (!host.checkedAt) return null;
+  const time = new Date(host.checkedAt);
+  return (
+    <small className="d">
+      {t('上次检测')}{' '}
+      <time dateTime={host.checkedAt} title={time.toLocaleString(lang)}>
+        {time.toLocaleTimeString(lang)}
+      </time>
+      {updating && ' · ' + t('更新中')}
+    </small>
+  );
+}
 
 export function StatusPill({ status }: { status: HostDisplayStatus }) {
   const { t } = useI18n();
@@ -85,7 +99,6 @@ function SidebarHostRow({
 
 function SidebarHostTree({
   hosts,
-  results,
   testingAliases,
   listBusy,
   activeAlias,
@@ -93,7 +106,6 @@ function SidebarHostTree({
   onOpenTerminal,
 }: {
   hosts: HostItem[];
-  results: Record<string, QuickCheckResult>;
   testingAliases: Record<string, boolean>;
   listBusy: boolean;
   activeAlias: string | null;
@@ -105,16 +117,13 @@ function SidebarHostTree({
   const managedHosts = hosts.filter(item => item.managed);
   const unmanagedHosts = hosts.filter(item => !item.managed);
 
-  const resolveHostStatus = (alias: string): HostDisplayStatus =>
-    testingAliases[alias] || listBusy ? 'checking' : (results[alias]?.state ?? 'idle');
-
   return (
     <div className="side-tree" role="group" aria-label={t('已保存的电脑')}>
       {managedHosts.map(host => (
         <SidebarHostRow
           key={host.alias}
           host={host}
-          status={resolveHostStatus(host.alias)}
+          status={hostStatus(host, testingAliases[host.alias] || listBusy)}
           active={activeAlias === host.alias}
           onOpenDetail={onOpenDetail}
           onOpenTerminal={onOpenTerminal}
@@ -127,7 +136,7 @@ function SidebarHostTree({
             <SidebarHostRow
               key={host.alias}
               host={host}
-              status={resolveHostStatus(host.alias)}
+              status={hostStatus(host, testingAliases[host.alias] || listBusy)}
               active={activeAlias === host.alias}
               onOpenDetail={onOpenDetail}
               onOpenTerminal={onOpenTerminal}
@@ -177,7 +186,6 @@ export function Sidebar({
   onNotify,
   view,
   hosts,
-  results,
   testingAliases,
   listBusy,
   hostCount,
@@ -191,7 +199,6 @@ export function Sidebar({
 }: {
   view: ViewState;
   hosts: HostItem[];
-  results: Record<string, QuickCheckResult>;
   testingAliases: Record<string, boolean>;
   listBusy: boolean;
   hostCount: number;
@@ -239,7 +246,6 @@ export function Sidebar({
         {connected && (
           <SidebarHostTree
             hosts={hosts}
-            results={results}
             testingAliases={testingAliases}
             listBusy={listBusy}
             activeAlias={activeAlias}

@@ -345,9 +345,13 @@ export const test = base.extend({
       }
 
       if (method === 'GET' && decodedPath === '/api/hosts') {
-        return { hosts: clone(hosts) };
+        return { hosts: clone(hosts), revision: 0 };
       }
       if (method === 'POST' && decodedPath === '/api/hosts/quick-check') {
+        for (const host of hosts) {
+          host.result = quick.find(r => r.alias === host.alias);
+          host.checkedAt = new Date().toISOString();
+        }
         return { results: clone(quick) };
       }
       if (method === 'GET' && decodedPath === '/api/me') {

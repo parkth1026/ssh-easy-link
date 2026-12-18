@@ -83,13 +83,43 @@ test('O1: 全部测试再次检查，连接和复制均调用后台适配器', a
   await page.getByRole('button', { name: '全部测试' }).click();
   await expect.poll(() => quickCalls(app).length).toBe(2);
   await expect(page.getByRole('button', { name: '全部测试' })).toBeDisabled();
-  await expect(pill(page, ok)).toHaveText('检查中');
+  await expect(pill(page, ok)).toHaveText('能连上');
+  await expect(card(page, ok)).toContainText('更新中');
+  await expect(card(page, ok)).toContainText('上次检测');
+  await expect(card(page, ok).getByRole('button', { name: '连接', exact: true })).toBeEnabled();
   app.releaseQuick();
   await expect(page.getByRole('button', { name: '全部测试' })).toBeEnabled();
   await expect(pill(page, ok)).toHaveText('连不上');
   await expect(card(page, ok).getByRole('button', { name: '怎么修' })).toBeVisible();
   await expect(card(page, ok).getByRole('button', { name: '连接', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '通知' })).toBeVisible();
+});
+
+test('O1: 详情返回和刷新复用结果，慢复测期间保留身份限制', async ({ page, app }) => {
+  await app.open(page);
+  const all = page.getByRole('button', { name: '全部测试' });
+  await expect(all).toBeEnabled();
+  await card(page, ok).getByRole('link').click();
+  await expect(page.locator('.ph')).toContainText('上次检测');
+  await page.locator('.crumb').click();
+  await expect(all).toBeEnabled();
+  await page.reload();
+  await expect(all).toBeEnabled();
+  expect(quickCalls(app)).toHaveLength(1);
+  app.setQuick(QUICK, { hold: true });
+  await all.click();
+  await expect.poll(() => quickCalls(app).length).toBe(2);
+  await card(page, changed).getByRole('link').click();
+  await expect(page.locator('.ph .pill')).toHaveText('身份变了');
+  await expect(page.getByRole('button', { name: '终端连接 ' + changed })).toHaveCount(0);
+  await page.locator('.crumb').click();
+  await expect(all).toBeDisabled();
+  await expect(pill(page, changed)).toHaveText('身份变了');
+  await card(page, ok).getByRole('button', { name: '连接', exact: true }).click();
+  await expect.poll(() => app.terminalCalls).toContain(`ssh ${ok}`);
+  app.releaseQuick();
+  await expect(all).toBeEnabled();
+  expect(quickCalls(app)).toHaveLength(2);
 });
 
 test('O1: 身份变化的行内入口直接进入指纹对比', async ({ page, app }, info) => {

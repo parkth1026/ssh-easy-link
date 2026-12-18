@@ -3,9 +3,8 @@ import { computeDetailChecks, type CheckItemRow, type CheckVisualState } from '.
 import { useI18n } from './i18n';
 import { getOsMeta, Icon, OsBadge, type IconName } from './icons';
 import { formatHostEndpoint } from './pairHelpers';
-import { StatusPill } from './ShellViews';
+import { CheckTime, StatusPill } from './ShellViews';
 import type {
-  EngineReport,
   HostDisplayStatus,
   HostFingerprints,
   HostItem,
@@ -486,7 +485,7 @@ export function HostDetailView({
   host: HostItem;
   status: HostDisplayStatus;
   running: boolean;
-  report: EngineReport | undefined;
+  report: HostItem['report'];
   fingerprintRecord: HostFingerprints | undefined;
   copiedKey: string;
   errorBanner: ReactNode;
@@ -520,6 +519,7 @@ export function HostDetailView({
           <p>
             {t(osTitle)} · {formatHostEndpoint(host)}
           </p>
+          <CheckTime host={host} updating={running || Boolean(host.refreshing)} />
         </div>
         <div className="acts">
           <StatusPill status={status} />

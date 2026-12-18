@@ -2,30 +2,28 @@ import type { ReactNode } from 'react';
 import { useI18n } from './i18n';
 import { Icon, OsBadge } from './icons';
 import { formatHostEndpoint } from './pairHelpers';
-import { StatusPill } from './ShellViews';
+import { hostStatus } from './checks';
+import { CheckTime, StatusPill } from './ShellViews';
 import type {
   HostDisplayStatus,
   HostItem,
   LocalPublicKey,
   ManagementAction,
-  QuickCheckResult,
 } from './types';
 
 function HostRowSubline({
   host,
   status,
   why,
-  busy,
 }: {
   host: HostItem;
   status: HostDisplayStatus;
   why?: string;
-  busy: boolean;
 }) {
   const { t } = useI18n();
   const failedStatus =
     status === 'unreachable' || status === 'auth_failed' || status === 'hostkey_changed';
-  if (!busy && why && failedStatus) {
+  if (why && failedStatus) {
     const color = status === 'unreachable' ? 'var(--danger)' : 'var(--warn)';
     return (
       <div className="d trunc">
@@ -139,7 +137,8 @@ function HostRowCard({
             </a>
             {!host.managed && <span className="tag">{t('原有配置')}</span>}
           </div>
-          <HostRowSubline host={host} status={status} why={why} busy={busy} />
+          <HostRowSubline host={host} status={status} why={why} />
+          <CheckTime host={host} updating={busy} />
         </div>
         <span className="status-slot">
           <StatusPill status={status} />
@@ -234,7 +233,6 @@ function EmptyHostsState({
 
 export function HostListView({
   hosts,
-  results,
   testingAliases,
   checking,
   loading,
@@ -251,7 +249,6 @@ export function HostListView({
   onOpenFolder,
 }: {
   hosts: HostItem[];
-  results: Record<string, QuickCheckResult>;
   testingAliases: Record<string, boolean>;
   checking: boolean;
   loading: boolean;
@@ -274,17 +271,15 @@ export function HostListView({
 
   const renderCard = (host: HostItem) => {
     const status: HostDisplayStatus =
-      testingAliases[host.alias] || listBusy
-        ? 'checking'
-        : (results[host.alias]?.state ?? 'idle');
+      hostStatus(host, testingAliases[host.alias] || listBusy);
     const copyKey = `ssh:${host.alias}`;
     return (
       <HostRowCard
         key={host.alias}
         host={host}
         status={status}
-        why={results[host.alias]?.why}
-        busy={listBusy}
+        why={host.result?.why}
+        busy={Boolean(host.refreshing || host.testing || testingAliases[host.alias] || (host.refreshing === undefined && checking))}
         isCopied={copiedKey === copyKey}
         onOpenDetail={() => onOpenDetail(host.alias)}
         onOpenTerminal={() => onOpenTerminal(host.alias)}

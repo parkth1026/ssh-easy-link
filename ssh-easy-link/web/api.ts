@@ -82,15 +82,15 @@ export interface ApiClient {
   isTokenBad(): boolean;
   session(action: 'open' | 'heartbeat' | 'close'): Promise<unknown>;
   sendCloseKeepalive(): void;
-  startWatch(): void;
+  startWatch(onHosts: () => void): void;
   stopWatch(): void;
   isWatching(): boolean;
   getIdentity(): Promise<LocalIdentity>;
   getShell(): Promise<{ shell: TerminalShell; supported: boolean }>;
   saveShell(shell: TerminalShell): Promise<{ shell: TerminalShell }>;
-  getHosts(): Promise<{ hosts: HostItem[] }>;
+  getHosts(): Promise<{ hosts: HostItem[]; revision: number }>;
   getPublicKey(): Promise<LocalPublicKey>;
-  quickCheck(): Promise<{ results: QuickCheckResult[] }>;
+  quickCheck(missingOnly: boolean): Promise<{ results: QuickCheckResult[] }>;
   testHost(alias: string): Promise<EngineReport>;
   getFingerprint(alias: string): Promise<HostFingerprints>;
   openTerminal(alias: string): Promise<ActionAck>;
@@ -242,7 +242,9 @@ export function createApiClient(
     current?.abort();
   }
 
-  function startWatch(): void {
+  let onHosts: () => void;
+  function startWatch(listener = onHosts): void {
+    onHosts = listener;
     stopWatch();
     if (!token) return;
     const watchToken = token;
@@ -271,7 +273,16 @@ export function createApiClient(
         }
         const reader = response.body.getReader();
         try {
-          while (!(await reader.read()).done) {}
+          const decoder = new TextDecoder();
+          let pending = '';
+          while (!controller.signal.aborted) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            pending += decoder.decode(chunk.value, { stream: true });
+            const lines = pending.split('\n');
+            pending = lines.pop() ?? '';
+            if ((lines.includes('hosts') || lines.includes('connected')) && !controller.signal.aborted) listener();
+          }
         } finally {
           reader.releaseLock();
         }
@@ -317,9 +328,9 @@ export function createApiClient(
     getIdentity: () => request<LocalIdentity>('/api/me'),
     getShell: () => request<{ shell: TerminalShell; supported: boolean }>('/api/me/shell'),
     saveShell: shell => post<{ shell: TerminalShell }>('/api/me/shell', { shell, apply: true }),
-    getHosts: () => request<{ hosts: HostItem[] }>('/api/hosts'),
+    getHosts: () => request<{ hosts: HostItem[]; revision: number }>('/api/hosts?status=1'),
     getPublicKey: () => request<LocalPublicKey>('/api/me/key'),
-    quickCheck: () => post<{ results: QuickCheckResult[] }>('/api/hosts/quick-check'),
+    quickCheck: missingOnly => post<{ results: QuickCheckResult[] }>('/api/hosts/quick-check', missingOnly ? { missingOnly } : {}),
     testHost: alias => post<EngineReport>(hostActionPath(alias, 'test')),
     getFingerprint: alias => request<HostFingerprints>(hostActionPath(alias, 'fingerprint')),
     openTerminal: alias => post<ActionAck>(hostActionPath(alias, 'terminal')),

@@ -10,7 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { ApiError, createApiClient, extractHashToken, initialSessionToken, type ApiClient } from './api';
-import { deriveFullTestOutcome } from './checks';
+import { fullTestFailure, hostStatus } from './checks';
 import { BackupView } from './BackupView';
 import { HostDetailView } from './HostDetailView';
 import { HostListView } from './HostListView';
@@ -28,14 +28,12 @@ import {
 import type {
   ActiveModal,
   AppErrorBanner,
-  EngineReport,
   HostDisplayStatus,
   HostFingerprints,
   HostItem,
   LocalIdentity,
   LocalPublicKey,
   ManagementAction,
-  QuickCheckResult,
   ThemeMode,
   ToastItem,
   ViewState,
@@ -143,14 +141,12 @@ function useHostDetailActions({
   testingRef,
   viewRef,
   isDisconnected,
-  updateHosts,
   updateView,
   loadHostsOnly,
+  reconcileHosts,
   openList,
   setPublicKey,
   setCopiedKey,
-  setReports,
-  setResults,
   setFingerprints,
   setTestingAliases,
   setErrorBanner,
@@ -163,14 +159,12 @@ function useHostDetailActions({
   testingRef: MutableRefObject<Set<string>>;
   viewRef: MutableRefObject<ViewState>;
   isDisconnected: () => boolean;
-  updateHosts: (next: HostItem[]) => void;
   updateView: (next: ViewState) => void;
   loadHostsOnly: () => Promise<HostItem[]>;
+  reconcileHosts: () => Promise<HostItem[]>;
   openList: (announce?: boolean) => Promise<void>;
   setPublicKey: Dispatch<SetStateAction<LocalPublicKey | null>>;
   setCopiedKey: Dispatch<SetStateAction<string>>;
-  setReports: Dispatch<SetStateAction<Record<string, EngineReport>>>;
-  setResults: Dispatch<SetStateAction<Record<string, QuickCheckResult>>>;
   setFingerprints: Dispatch<SetStateAction<Record<string, HostFingerprints>>>;
   setTestingAliases: Dispatch<SetStateAction<Record<string, boolean>>>;
   setErrorBanner: Dispatch<SetStateAction<AppErrorBanner | null>>;
@@ -200,20 +194,16 @@ function useHostDetailActions({
       setTestingAliases(prev => ({ ...prev, [alias]: true }));
       setErrorBanner(null);
       try {
+        const target = hostsRef.current.find(h => h.alias === alias);
         const report = await apiClient.testHost(alias);
-        setReports(prev => ({ ...prev, [alias]: report }));
-        const outcome = deriveFullTestOutcome(alias, report, hostsRef.current);
-        updateHosts(outcome.nextHosts);
-        setResults(prev =>
-          outcome.quickResult
-            ? { ...prev, [alias]: outcome.quickResult }
-            : omitRecordKey(prev, alias),
-        );
-        if (outcome.failureMessage === null) {
+        const current = (await loadHostsOnly()).find(h => h.alias === alias);
+        if (!current || current.version !== target?.version) return;
+        const failure = fullTestFailure(report);
+        if (failure === null) {
           notify('完整测试已完成。');
         } else {
           setErrorBanner({
-            message: outcome.failureMessage,
+            message: failure,
             detail: JSON.stringify(report, null, 2),
           });
         }
@@ -228,13 +218,11 @@ function useHostDetailActions({
       apiClient,
       handleError,
       hostsRef,
+      loadHostsOnly,
       notify,
       setErrorBanner,
-      setReports,
-      setResults,
       setTestingAliases,
       testingRef,
-      updateHosts,
     ],
   );
 
@@ -253,9 +241,8 @@ function useHostDetailActions({
         await openList(false);
         return;
       }
-      const updatedHosts = await loadHostsOnly();
+      const updatedHosts = await (action === 'edit' ? loadHostsOnly() : reconcileHosts());
       if (action === 'rename') {
-        setReports(prev => omitRecordKey(prev, alias));
         setFingerprints(prev => omitRecordKey(prev, alias));
         const target =
           newAlias && updatedHosts.some(item => item.alias === newAlias) ? newAlias : alias;
@@ -264,24 +251,14 @@ function useHostDetailActions({
       if (action === 'edit') {
         await runFullTest(alias);
       }
-      if (action === 'repair') {
-        setErrorBanner(null);
-        setReports(prev => omitRecordKey(prev, alias));
-        setResults(prev => ({
-          ...prev,
-          [alias]: { alias, mode: 'pubkey', state: 'ok' },
-        }));
-      }
     },
     [
       isDisconnected,
       loadHostsOnly,
       openList,
+      reconcileHosts,
       runFullTest,
-      setErrorBanner,
       setFingerprints,
-      setReports,
-      setResults,
       updateView,
       viewRef,
     ],
@@ -339,13 +316,15 @@ function useHostDetailActions({
   const handleFetchFingerprint = useCallback(
     async (alias: string) => {
       try {
+        const version = hostsRef.current.find(h => h.alias === alias)?.version;
         const fp = await apiClient.getFingerprint(alias);
-        setFingerprints(prev => ({ ...prev, [alias]: fp }));
+        if (version !== hostsRef.current.find(h => h.alias === alias)?.version) return;
+        setFingerprints(prev => ({ ...prev, [alias]: { ...fp, version } }));
       } catch (error) {
         handleError(error);
       }
     },
-    [apiClient, handleError, setFingerprints],
+    [apiClient, handleError, hostsRef, setFingerprints],
   );
 
   return {
@@ -364,8 +343,6 @@ function MainPageView({
   identity,
   view,
   hosts,
-  results,
-  reports,
   fingerprints,
   testingAliases,
   checking,
@@ -390,8 +367,6 @@ function MainPageView({
   identity: LocalIdentity;
   view: ViewState;
   hosts: HostItem[];
-  results: Record<string, QuickCheckResult>;
-  reports: Record<string, EngineReport>;
   fingerprints: Record<string, HostFingerprints>;
   testingAliases: Record<string, boolean>;
   checking: boolean;
@@ -423,16 +398,16 @@ function MainPageView({
   const selectedHost =
     view.kind === 'detail' ? hosts.find(item => item.alias === view.alias) : undefined;
   if (selectedHost) {
-    const running = Boolean(testingAliases[selectedHost.alias]);
+    const running = Boolean(testingAliases[selectedHost.alias] || selectedHost.testing);
     const status: HostDisplayStatus =
-      running || checking ? 'checking' : (results[selectedHost.alias]?.state ?? 'idle');
+      hostStatus(selectedHost, running || checking);
     return (
       <HostDetailView
         host={selectedHost}
         status={status}
         running={running}
-        report={reports[selectedHost.alias]}
-        fingerprintRecord={fingerprints[selectedHost.alias]}
+        report={selectedHost.report}
+        fingerprintRecord={fingerprints[selectedHost.alias]?.version === selectedHost.version ? fingerprints[selectedHost.alias] : undefined}
         copiedKey={copiedKey}
         errorBanner={errorBanner}
         onBack={onBackToList}
@@ -494,7 +469,6 @@ function MainPageView({
   return (
     <HostListView
       hosts={hosts}
-      results={results}
       testingAliases={testingAliases}
       checking={checking}
       loading={loading}
@@ -530,8 +504,6 @@ interface HostDetailActions {
 function WorkbenchLayout({
   view,
   hosts,
-  results,
-  reports,
   fingerprints,
   testingAliases,
   checking,
@@ -564,8 +536,6 @@ function WorkbenchLayout({
 }: {
   view: ViewState;
   hosts: HostItem[];
-  results: Record<string, QuickCheckResult>;
-  reports: Record<string, EngineReport>;
   fingerprints: Record<string, HostFingerprints>;
   testingAliases: Record<string, boolean>;
   checking: boolean;
@@ -615,7 +585,6 @@ function WorkbenchLayout({
           onNotify={onNotify}
           view={view}
           hosts={hosts}
-          results={results}
           testingAliases={testingAliases}
           listBusy={listBusy}
           hostCount={hosts.length}
@@ -647,8 +616,6 @@ function WorkbenchLayout({
               identity={identity}
               view={view}
               hosts={hosts}
-              results={results}
-              reports={reports}
               fingerprints={fingerprints}
               testingAliases={testingAliases}
               checking={checking}
@@ -713,36 +680,26 @@ function useHostInventory({
   handleError: (error: unknown) => void;
 }) {
   const [hosts, setHosts] = useState<HostItem[]>([]);
-  const [results, setResults] = useState<Record<string, QuickCheckResult>>({});
   const [identity, setIdentity] = useState<LocalIdentity>({});
   const [publicKey, setPublicKey] = useState<LocalPublicKey | null>(null);
   const [loading, setLoading] = useState(true);
-  const [checking, setChecking] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const checking = submitting || hosts.some(h => h.refreshing);
+  const pending = useRef(new Set<string>());
+  const revision = useRef(0);
 
   const hostsRef = useRef<HostItem[]>([]);
   const publicKeyRef = useRef<LocalPublicKey | null>(null);
 
-  const updateHosts = useCallback((next: HostItem[]) => {
-    const sorted = sortHostsNaturally(next);
-    hostsRef.current = sorted;
-    setHosts(sorted);
-  }, []);
-
   const loadHostsOnly = useCallback(async (): Promise<HostItem[]> => {
     const payload = await apiClient.getHosts();
-    const fetched = payload.hosts;
-    updateHosts(fetched);
-    const validAliases = new Set(fetched.map(item => item.alias));
-    setResults(prev => {
-      if (Object.keys(prev).every(alias => validAliases.has(alias))) return prev;
-      const next: Record<string, QuickCheckResult> = {};
-      for (const [alias, res] of Object.entries(prev)) {
-        if (validAliases.has(alias)) next[alias] = res;
-      }
-      return next;
-    });
-    return fetched;
-  }, [apiClient, updateHosts]);
+    if (payload.revision < revision.current) return hostsRef.current;
+    revision.current = payload.revision;
+    const sorted = sortHostsNaturally(payload.hosts);
+    hostsRef.current = sorted;
+    setHosts(sorted);
+    return sorted;
+  }, [apiClient]);
 
   const loadCachedPublicKey = useCallback(async (): Promise<LocalPublicKey | null> => {
     if (publicKeyRef.current) return publicKeyRef.current;
@@ -752,28 +709,39 @@ function useHostInventory({
   }, [apiClient]);
 
   const runQuickCheck = useCallback(
-    async (requestVersion: number, currentHosts: HostItem[], announce: boolean) => {
+    async (currentHosts: HostItem[], announce: boolean) => {
       if (currentHosts.length === 0) {
         if (announce) notify('检查完成：0 台电脑');
         return;
       }
-      setChecking(true);
+      const targets = currentHosts
+        .filter(h => announce || (!h.checkedAt && !h.refreshing && !h.testing))
+        .map(h => JSON.stringify([h.alias, h.version]))
+        .filter(key => !pending.current.has(key));
+      if (!targets.length) return;
+      for (const key of targets) pending.current.add(key);
+      setSubmitting(true);
       setErrorBanner(null);
       try {
-        const payload = await apiClient.quickCheck();
-        if (requestVersion !== listVersionRef.current || isDisconnected()) return;
-        const mapped: Record<string, QuickCheckResult> = {};
-        for (const item of payload.results) mapped[item.alias] = item;
-        setResults(mapped);
+        const payload = await apiClient.quickCheck(!announce);
+        if (isDisconnected()) return;
+        await loadHostsOnly();
         if (announce) notify(`检查完成：${payload.results.length} 台电脑`);
       } catch (error) {
-        if (requestVersion === listVersionRef.current) handleError(error);
+        if (!isDisconnected()) handleError(error);
       } finally {
-        setChecking(false);
+        for (const key of targets) pending.current.delete(key);
+        setSubmitting(pending.current.size > 0);
       }
     },
-    [apiClient, handleError, isDisconnected, listVersionRef, notify, setErrorBanner],
+    [apiClient, handleError, isDisconnected, loadHostsOnly, notify, setErrorBanner],
   );
+
+  const reconcileHosts = useCallback(async () => {
+    const current = await loadHostsOnly();
+    void runQuickCheck(current, false);
+    return current;
+  }, [loadHostsOnly, runQuickCheck]);
 
   const fetchListSnapshot = useCallback(
     async (requestVersion: number, includeIdentity: boolean): Promise<HostItem[] | null> => {
@@ -813,7 +781,7 @@ function useHostInventory({
       try {
         const hostsList = await fetchListSnapshot(requestVersion, false);
         if (!hostsList) return;
-        await runQuickCheck(requestVersion, hostsList, announce);
+        await runQuickCheck(hostsList, announce);
       } catch (error) {
         if (requestVersion === listVersionRef.current) handleError(error);
       }
@@ -823,8 +791,6 @@ function useHostInventory({
 
   return {
     hosts,
-    results,
-    setResults,
     identity,
     setIdentity,
     publicKey,
@@ -833,9 +799,9 @@ function useHostInventory({
     checking,
     hostsRef,
     publicKeyRef,
-    updateHosts,
     loadHostsOnly,
     runQuickCheck,
+    reconcileHosts,
     fetchListSnapshot,
     openList,
   };
@@ -845,7 +811,6 @@ const retryDelays = [1000, 2000, 4000];
 
 export function App() {
   const [view, setView] = useState<ViewState>({ kind: 'connecting' });
-  const [reports, setReports] = useState<Record<string, EngineReport>>({});
   const [fingerprints, setFingerprints] = useState<Record<string, HostFingerprints>>({});
   const [testingAliases, setTestingAliases] = useState<Record<string, boolean>>({});
   const [theme, setTheme] = useState<ThemeMode>('');
@@ -908,8 +873,6 @@ export function App() {
 
   const {
     hosts,
-    results,
-    setResults,
     identity,
     setIdentity,
     publicKey,
@@ -918,9 +881,9 @@ export function App() {
     checking,
     hostsRef,
     publicKeyRef,
-    updateHosts,
     loadHostsOnly,
     runQuickCheck,
+    reconcileHosts,
     fetchListSnapshot,
     openList,
   } = useHostInventory({
@@ -951,7 +914,7 @@ export function App() {
       await apiClient.session('open');
       if (initGenRef.current !== gen) return;
       connectedAt.current = performance.now();
-      apiClient.startWatch();
+      apiClient.startWatch(() => { void loadHostsOnly().catch(handleError); });
       if (heartbeatRef.current !== null) window.clearInterval(heartbeatRef.current);
       heartbeatRef.current = window.setInterval(() => {
         if (!isDisconnected() && !apiClient.isWatching()) {
@@ -963,7 +926,7 @@ export function App() {
       activeListVersion = requestVersion;
       const hostsList = await fetchListSnapshot(requestVersion, true);
       if (initGenRef.current !== gen || !hostsList) return;
-      await runQuickCheck(requestVersion, hostsList, false);
+      await runQuickCheck(hostsList, false);
     } catch (error) {
       if (initGenRef.current !== gen) return;
       if (activeListVersion === null) {
@@ -978,6 +941,7 @@ export function App() {
     apiClient,
     enterDisconnected,
     fetchListSnapshot,
+    loadHostsOnly,
     handleError,
     isDisconnected,
     runQuickCheck,
@@ -1032,14 +996,12 @@ export function App() {
     testingRef,
     viewRef,
     isDisconnected,
-    updateHosts,
     updateView,
     loadHostsOnly,
+    reconcileHosts,
     openList,
     setPublicKey,
     setCopiedKey,
-    setReports,
-    setResults,
     setFingerprints,
     setTestingAliases,
     setErrorBanner,
@@ -1056,8 +1018,6 @@ export function App() {
     <WorkbenchLayout
       view={view}
       hosts={hosts}
-      results={results}
-      reports={reports}
       fingerprints={fingerprints}
       testingAliases={testingAliases}
       checking={checking}
@@ -1072,7 +1032,7 @@ export function App() {
       modal={modal}
       apiClient={apiClient}
       actions={actions}
-      onHostAdded={loadHostsOnly}
+      onHostAdded={reconcileHosts}
       onReportBanner={feedback.reportBanner}
       onThemeChange={setTheme}
       onRedetect={() => void initialize()}

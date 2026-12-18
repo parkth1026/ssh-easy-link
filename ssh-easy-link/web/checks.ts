@@ -2,7 +2,6 @@ import type {
   EngineReport,
   HostDisplayStatus,
   HostItem,
-  QuickCheckResult,
   QuickCheckState,
   ReportRow,
 } from './types';
@@ -35,19 +34,15 @@ export const STAGES: readonly StageSpec[] = [
 ];
 
 const stageByQuickMap: Partial<Record<HostDisplayStatus, StageName>> = {};
-const stateByStageMap: Record<string, QuickCheckState | undefined> = {};
 
 for (const item of STAGES) {
   if (item.quickFailState) {
     stageByQuickMap[item.quickFailState] = item.stage;
-    stateByStageMap[item.stage] = item.quickFailState;
   }
 }
 
 export const STAGE_BY_QUICK: Readonly<Partial<Record<HostDisplayStatus, StageName>>> =
   stageByQuickMap;
-export const STATE_BY_STAGE: Readonly<Record<string, QuickCheckState | undefined>> =
-  stateByStageMap;
 
 export const PILL_META: Record<HostDisplayStatus, readonly [string, string]> = {
   ok: ['ok', '能连上'],
@@ -142,7 +137,7 @@ function buildFallbackStageRow(
 export function computeDetailChecks(
   host: HostItem,
   running: boolean,
-  report: EngineReport | undefined,
+  report: HostItem['report'],
   currentStatus: HostDisplayStatus,
 ): CheckItemRow[] {
   if (!running && report?.Rows) {
@@ -164,44 +159,12 @@ export function computeDetailChecks(
   });
 }
 
-export function deriveFullTestOutcome(
-  alias: string,
-  report: EngineReport,
-  currentHosts: HostItem[],
-): {
-  nextHosts: HostItem[];
-  quickResult: QuickCheckResult | null;
-  failureMessage: string | null;
-} {
-  const failRow = report.Rows?.find(row => row.State === 'FAIL');
-  const mappedState = report.Success
-    ? 'ok'
-    : failRow
-      ? STATE_BY_STAGE[failRow.Stage]
-      : undefined;
-
-  const nextHosts = currentHosts.map(item =>
-    item.alias === alias
-      ? {
-          ...item,
-          lastTest: {
-            time: report.Time ?? '',
-            success: report.Success,
-            ...(failRow ? { firstFail: failRow } : {}),
-          },
-        }
-      : item,
-  );
-
-  const quickResult: QuickCheckResult | null = mappedState
-    ? { alias, state: mappedState, why: failRow?.Detail }
-    : null;
-
-  const failureMessage = report.Success
-    ? null
-    : failRow
-      ? `${failRow.Stage}：${failRow.Detail}`
-      : '检查未通过。';
-
-  return { nextHosts, quickResult, failureMessage };
+export function fullTestFailure(report: EngineReport): string | null {
+  if (report.Success) return null;
+  const row = report.Rows?.find(item => item.State === 'FAIL');
+  return row ? `${row.Stage}：${row.Detail}` : '检查未通过。';
+}
+export function hostStatus(host: HostItem, pending: boolean): HostDisplayStatus {
+  if (host.result) return host.result.state;
+  return host.refreshing || host.testing || pending ? 'checking' : 'idle';
 }

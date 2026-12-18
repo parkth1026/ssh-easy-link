@@ -203,19 +203,33 @@ export const test = base.extend({
     let hosts = clone(HOSTS), quick = clone(QUICK), quickGate = null, testGate = null;
     const tests = new Map(), fingerprints = new Map(), plans = new Map(), applies = new Map();
 
+    let revision = 0;
     const fake = {
       async getHosts() {
-        return { hosts: clone(hosts) };
+        return { hosts: clone(hosts), revision: ++revision };
       },
       async quickCheck() {
         const waiting = quickGate;
         if (waiting) await waiting.promise;
+        for (const host of hosts) {
+          host.result = quick.find(r => r.alias === host.alias);
+          host.checkedAt = new Date().toISOString();
+        }
         return { results: clone(quick.filter(r => hosts.some(h => h.alias === r.alias))) };
       },
       async testHost({ alias }) {
         const waiting = testGate;
         if (waiting) await waiting.promise;
-        return clone(tests.get(alias) ?? defaultTest(alias));
+        const report = clone(tests.get(alias) ?? defaultTest(alias));
+        const host = hosts.find(h => h.alias === alias);
+        if (host) {
+          host.report = report;
+          host.checkedAt = new Date().toISOString();
+          const stage = report.Rows.find(row => row.State === 'FAIL')?.Stage;
+          const state = { TCP: 'unreachable', 主机校验: 'hostkey_changed', 公钥认证: 'auth_failed' }[stage];
+          host.result = { alias, state: state ?? (host.managed ? 'ok' : 'port_open') };
+        }
+        return report;
       },
       async changeHost({ alias, action, body }) {
         const map = body.apply ? applies : plans;

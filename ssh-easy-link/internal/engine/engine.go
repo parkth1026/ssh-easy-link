@@ -63,13 +63,14 @@ func isMutating(action string) bool { return slices.Contains(mutating, action) }
 func quotePath(file string) string { return `"` + strings.ReplaceAll(file, `\`, "/") + `"` }
 
 type Engine struct {
-	paths      Paths
-	runner     Runner
-	host       windowsHost
-	platform   PlatformAdapter
-	Report     *Report
-	snap       *snapshot
-	needsAdmin bool
+	testContext context.Context
+	paths       Paths
+	runner      Runner
+	host        windowsHost
+	platform    PlatformAdapter
+	Report      *Report
+	snap        *snapshot
+	needsAdmin  bool
 	// Payload is printed instead of the report by `connect list` / `backups` (same shape as the web API).
 	Payload any
 }

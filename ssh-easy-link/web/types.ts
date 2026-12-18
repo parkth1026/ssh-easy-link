@@ -75,6 +75,12 @@ export interface HostLastTest {
 }
 
 export interface HostItem {
+  version?: number;
+  checkedAt?: string;
+  refreshing?: boolean;
+  testing?: boolean;
+  result?: QuickCheckResult;
+  report?: Pick<EngineReport, 'Time' | 'Success' | 'Rows'>;
   alias: string;
   ip: string;
   port: number;
@@ -85,6 +91,7 @@ export interface HostItem {
 }
 
 export type QuickCheckState =
+  | 'idle'
   | 'ok'
   | 'port_open'
   | 'unreachable'
@@ -114,6 +121,7 @@ export interface LocalPublicKey {
 }
 
 export interface HostFingerprints {
+  version?: number;
   old: string | null;
   new: string | null;
 }

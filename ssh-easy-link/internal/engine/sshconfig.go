@@ -503,7 +503,13 @@ type hostLookup struct{ sshDir, home string }
 // listHosts gives every concrete Host in the config, in file order, first definition wins. Files pulled in through
 // Include are listed read-only (treated like hand-written entries).
 func listHosts(text string, where *hostLookup) []HostEntry {
+	hosts, _ := parseHostInventory(text, where)
+	return hosts
+}
+
+func parseHostInventory(text string, where *hostLookup) ([]HostEntry, []*parsedConfig) {
 	parsed := parseConfig(text)
+	configs := []*parsedConfig{parsed}
 	entries := hostEntries(parsed, false)
 	if where != nil {
 		seenFiles := map[string]bool{}
@@ -524,6 +530,7 @@ func listHosts(text string, where *hostLookup) []HostEntry {
 						continue
 					}
 					sub := parseConfig(content)
+					configs = append(configs, sub)
 					for _, e := range hostEntries(sub, true) {
 						e.File = file
 						entries = append(entries, e)
@@ -542,7 +549,7 @@ func listHosts(text string, where *hostLookup) []HostEntry {
 			unique = append(unique, e)
 		}
 	}
-	return unique
+	return unique, configs
 }
 
 // PublicHost is the host shape of `connect list` and the web API.

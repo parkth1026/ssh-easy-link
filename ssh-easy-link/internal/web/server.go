@@ -77,6 +77,7 @@ type Server struct {
 	origin        string
 	hostHeader    string
 	url           string
+	status        *engine.HostStatusManager
 	adapter       Adapter
 	assets        fs.FS
 	idleTimeout   time.Duration
@@ -256,6 +257,9 @@ func startOwned(cfg Config, recordPath string, releaseLock func()) (*Server, err
 		idleSince:    time.Now(),
 		doneCh:       make(chan struct{}),
 	}
+	if _, ok := s.adapter.(engineAdapter); ok {
+		s.status = engine.NewHostStatusManager(engine.CurrentPaths())
+	}
 	s.httpServer = &http.Server{
 		Handler:           http.HandlerFunc(s.handleHTTP),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -303,6 +307,9 @@ func (s *Server) Stop() {
 		clear(s.sessions)
 		s.mu.Unlock()
 
+		if s.status != nil {
+			s.status.Stop()
+		}
 		for _, w := range openWatchers {
 			w.cancel()
 		}
@@ -460,6 +467,10 @@ func (s *Server) handleSessionWatch(w http.ResponseWriter, r *http.Request) {
 		previous.cancel()
 	}
 
+	var changes <-chan struct{}
+	if s.status != nil {
+		changes = s.status.Changes()
+	}
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	setSecurityHeaders(w.Header())
@@ -478,22 +489,26 @@ func (s *Server) handleSessionWatch(w http.ResponseWriter, r *http.Request) {
 	defer ticker.Stop()
 
 	for {
+		message := "pulse\n"
 		select {
+		case <-changes:
+			changes = s.status.Changes()
+			message = "hosts\n"
 		case <-r.Context().Done():
 			s.finishWatcher(id, watcher)
 			return
 		case <-watcher.done:
 			return
 		case <-ticker.C:
-			_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if _, err := w.Write([]byte("pulse\n")); err != nil {
-				s.finishWatcher(id, watcher)
-				return
-			}
-			if err := rc.Flush(); err != nil {
-				s.finishWatcher(id, watcher)
-				return
-			}
+		}
+		_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if _, err := w.Write([]byte(message)); err != nil {
+			s.finishWatcher(id, watcher)
+			return
+		}
+		if err := rc.Flush(); err != nil {
+			s.finishWatcher(id, watcher)
+			return
 		}
 	}
 }
@@ -640,7 +655,37 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call.Context = r.Context()
-	writeWebResponse(w, s.adapter.Dispatch(*call))
+	if s.status != nil {
+		switch call.Op {
+		case OpGetHosts:
+			if r.URL.Query().Get("status") == "1" {
+				writeWebResponse(w, s.status.Snapshot())
+				return
+			}
+		case OpQuickCheck:
+			writeWebResponse(w, s.status.Quick(body["missingOnly"] == true))
+			return
+		case OpTestHost:
+			writeWebResponse(w, s.status.Full(call.Alias))
+			return
+		}
+	}
+	res := s.adapter.Dispatch(*call)
+	if s.status != nil && res.Status == 200 && (call.Op == OpPairLink || (call.Op == OpChangeHost || call.Op == OpRestoreBackup) && body["apply"] == true) {
+		var report struct {
+			Success  bool
+			Executed bool
+		}
+		if json.Unmarshal(res.Body, &report) == nil && report.Success && report.Executed {
+			alias := call.Alias
+			if call.Op == OpPairLink {
+				alias, _ = body["alias"].(string)
+			}
+			rename, _ := body["newAlias"].(string)
+			s.status.Applied(alias, rename, call.Op == OpPairLink || call.Action == "repair")
+		}
+	}
+	writeWebResponse(w, res)
 }
 
 func (s *Server) validHostAndOrigin(r *http.Request) bool {
