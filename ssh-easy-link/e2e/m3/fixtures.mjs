@@ -247,9 +247,13 @@ export const test = base.extend({
 
     const fake = {
       async getHosts() {
-        return { hosts: clone(hosts) };
+        return { hosts: clone(hosts), revision: 0 };
       },
       async quickCheck() {
+        for (const host of hosts) {
+          host.result = quick.find(r => r.alias === host.alias);
+          host.checkedAt = new Date().toISOString();
+        }
         return { results: clone(quick.filter(item => hosts.some(host => host.alias === item.alias))) };
       },
       async testHost({ alias }) {
@@ -404,6 +408,7 @@ export const test = base.extend({
 
           const quickIdx = quick.findIndex(item => item.alias === alias);
           const quickEntry = { alias, mode: 'pubkey', state: 'ok' };
+          Object.assign(hostEntry, { result: quickEntry, checkedAt: new Date().toISOString() });
           if (quickIdx >= 0) quick[quickIdx] = quickEntry;
           else quick.unshift(quickEntry);
 
@@ -445,7 +450,7 @@ export const test = base.extend({
             const idx = quick.findIndex(item => item.alias === alias);
             if (idx >= 0) quick[idx] = { alias, mode: 'pubkey', state: 'ok' };
             const host = hosts.find(item => item.alias === alias);
-            if (host) host.lastTest = last(true);
+            if (host) Object.assign(host, { lastTest: last(true), result: quick[idx], checkedAt: new Date().toISOString() });
           }
           return next;
         }
@@ -457,7 +462,7 @@ export const test = base.extend({
           const idx = quick.findIndex(item => item.alias === alias);
           if (idx >= 0) quick[idx] = { alias, mode: 'pubkey', state: 'ok' };
           const host = hosts.find(item => item.alias === alias);
-          if (host) host.lastTest = last(true);
+          if (host) Object.assign(host, { lastTest: last(true), result: quick[idx], checkedAt: new Date().toISOString() });
           return report('repair', true, [
             row('TCP', 'PASS', '已连通'),
             row('公钥放置', 'PASS', '已重新放入公钥并修复权限'),

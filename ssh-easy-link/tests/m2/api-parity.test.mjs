@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from '../m1/harness.mjs';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
-import { localHostKey, makeKey, managedBlock, run, sandbox } from '../m1/helpers.mjs';
-import { ensureBuiltExe, startSandboxWeb } from './helpers.mjs';
+import { localHostKey, makeKey, managedBlock, run, runAsync, sandbox } from '../m1/helpers.mjs';
+import { ensureBuiltExe, startSandboxWeb, waitFor } from './helpers.mjs';
 
 let webCtx;
 let cliBox;
@@ -164,6 +165,68 @@ test('quick-check 与完整测试接口返回与 CLI 相同的检查结果', asy
   expect(httpTest.status).toBe(200);
   expect(httpTest.json.Success).toBe(false);
   expect(normalizeRows(httpTest.json, webCtx.box.ssh)).toEqual(normalizeRows(cliTest.json, cliBox.ssh));
+});
+
+test('同实例合并慢快检与完整测试，CLI 每次实时探测', async () => {
+  let connections = 0;
+  const sockets = new Set();
+  let signal;
+  const server = net.createServer(socket => {
+    connections++;
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    socket.on('error', () => {});
+    socket.once('data', () => signal?.(socket));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    webCtx = await startSandboxWeb('');
+    const port = server.address().port;
+    const config = managedBlock('demo', {
+      ip: '127.0.0.1', port, user: 'sel_nonexistent_probe_user',
+      key: path.join(webCtx.box.ssh, 'fixture'),
+    });
+    fs.writeFileSync(webCtx.box.config, config);
+    const read = async () => (await webCtx.request('/api/hosts?status=1')).json.hosts[0];
+    const post = endpoint => webCtx.request(endpoint, { body: {} });
+    const quick = '/api/hosts/quick-check';
+    expect((await read()).refreshing).toBe(false);
+    expect(connections).toBe(0);
+    const banner = () => waitFor(new Promise(resolve => { signal = resolve; }), 5000, '未收到握手');
+    const started = performance.now();
+    const hello = banner();
+    const first = post(quick);
+    await hello;
+    expect((await read()).refreshing).toBe(true);
+    const second = post(quick);
+    const results = await Promise.all([first, second]);
+    expect(performance.now() - started).toBeLessThan(6000);
+    expect(results[0].json.results[0].state).toBe('unreachable');
+    expect(results[1].json).toEqual(results[0].json);
+    expect(connections).toBe(2);
+    expect(Boolean((await read()).checkedAt)).toBe(true);
+    expect((await webCtx.request(quick, { body: { missingOnly: true } })).json.results).toEqual([]);
+    const fullHello = banner();
+    const tests = [post('/api/hosts/demo/test'), post('/api/hosts/demo/test')];
+    const socket = await fullHello;
+    expect((await read()).testing).toBe(true);
+    socket.destroy();
+    const reports = await Promise.all(tests);
+    expect(reports[0].status).toBe(200);
+    expect(reports[0].json.Time === reports[1].json.Time).toBe(true);
+    expect(connections).toBe(4);
+    expect((await read()).report.Success).toBe(false);
+    fs.writeFileSync(webCtx.box.config, `Host demo\n HostName 127.0.0.1\n Port ${port}\n`);
+    expect((await read()).result).toBe(undefined);
+    for (let i = 0; i < 2; i++) {
+      const cli = await runAsync(['connect', 'list', '--check', '--json'], { env: webCtx.env });
+      expect(cli.json.results[0].state).toBe('port_open');
+    }
+    expect(connections).toBe(6);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    server.close();
+  }
 });
 
 test('指纹对比与 retrust 确认执行与 CLI Report 完全一致，且仅写沙箱 known_hosts', async () => {

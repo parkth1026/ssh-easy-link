@@ -401,13 +401,17 @@ func (e *Engine) list(o *Options) error {
 // quickCheck — managed: TCP + strict known_hosts + BatchMode public-key login, no ProxyJump. Hand-written: TCP only.
 // 3 s each, for the whole check.
 func (e *Engine) quickCheck(h *HostEntry) CheckResult {
+	return e.quickCheckContext(context.Background(), h)
+}
+
+func (e *Engine) quickCheckContext(parent context.Context, h *HostEntry) CheckResult {
 	mode := "tcp"
 	if h.Managed {
 		mode = "pubkey"
 	}
 	done := func(state string) CheckResult { return CheckResult{h.Alias, mode, state, why[state]} }
 	deadline := time.Now().Add(quickCheckTimeout)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	reach := tcpContext(ctx, h.IP, h.Port, quickCheckTimeout)
 	remaining := time.Until(deadline)
@@ -450,8 +454,12 @@ func (e *Engine) testAlias(o *Options) error {
 	}
 	r, alias := e.Report, entry.Alias
 	r.Meta.Set("Alias", alias)
-	defer recordLastTest(e.paths, alias, r)
-	g, err := e.ssh([]string{"-G", "-F", e.paths.Config(), alias}, 20*time.Second)
+	ctx := e.testContext
+	if ctx == nil {
+		ctx = context.Background()
+		defer recordLastTest(e.paths, alias, r)
+	}
+	g, err := e.sshContext(ctx, []string{"-G", "-F", e.paths.Config(), alias}, 20*time.Second)
 	if err != nil {
 		return err
 	}
@@ -471,7 +479,7 @@ func (e *Engine) testAlias(o *Options) error {
 	if mismatch {
 		return nil
 	}
-	reach := tcp(ip, port, tcpTimeout)
+	reach := tcpContext(ctx, ip, port, tcpTimeout)
 	r.Add("TCP", passFail(reach.ok), fmt.Sprintf("%s:%d %s", ip, port, reach.detail), unless(reach.ok, "确认对方电脑开机、IP 没变。"))
 	if !reach.ok {
 		r.Add("主机校验", "SKIP", "TCP 未通过，不尝试登录。", "")
@@ -483,7 +491,7 @@ func (e *Engine) testAlias(o *Options) error {
 		key = e.key(o)
 	}
 	args := e.strictArgs(alias, key, int(quickCheckTimeout/time.Second))
-	identity, err := e.ssh(with(args, "whoami"), 25*time.Second)
+	identity, err := e.sshContext(ctx, with(args, "whoami"), 25*time.Second)
 	if err != nil {
 		return err
 	}
@@ -510,7 +518,7 @@ func (e *Engine) testAlias(o *Options) error {
 	r.Add("公钥认证", "PASS", "已用钥匙免密登录（BatchMode，不会弹密码）。", "")
 	userOK := whoamiMatchesUser(identity.Stdout, deref(entry.User))
 	r.Add("whoami", passFail(userOK), identity.Stdout, unless(userOK, "登录账号与预期的 "+deref(entry.User)+" 不一致。"))
-	machine, err := e.ssh(with(args, "hostname"), 25*time.Second)
+	machine, err := e.sshContext(ctx, with(args, "hostname"), 25*time.Second)
 	if err != nil {
 		return err
 	}

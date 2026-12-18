@@ -228,7 +228,11 @@ func firstArg(text string) string {
 	return ""
 }
 
-type directive struct{ indent, keyword, separator, value, key string }
+type directive struct {
+	indent, keyword, separator, value, key string
+	args                                   []string
+	included                               []*parsedConfig
+}
 
 var directiveShape = regexp.MustCompile(`^(\s*)([A-Za-z][A-Za-z0-9]*)(\s*=\s*|\s+)(.*)$`)
 
@@ -274,10 +278,10 @@ type section struct {
 }
 
 type parsedConfig struct {
-	lines    []configLine
-	blocks   []*block
-	sections []*section
-	includes []string
+	lines      []configLine
+	blocks     []*block
+	sections   []*section
+	directives []*directive
 }
 
 // parseConfig splits one config text into blocks (managed regions) and sections (Host/Match … up to the next
@@ -331,6 +335,8 @@ func parseConfig(text string) *parsedConfig {
 		if d == nil {
 			continue
 		}
+		p.directives = append(p.directives, d)
+		d.args = splitArgs(d.value)
 		switch d.key {
 		case "host", "match":
 			if current != nil {
@@ -338,12 +344,11 @@ func parseConfig(text string) *parsedConfig {
 			}
 			current = &section{kind: d.key, line: index, dir: d, patterns: []string{}, block: blockAt(index), options: map[string]option{}, end: -1}
 			if d.key == "host" {
-				current.patterns = splitArgs(d.value)
+				current.patterns = d.args
 			}
 			p.sections = append(p.sections, current)
 			continue
 		case "include":
-			p.includes = append(p.includes, splitArgs(d.value)...)
 			continue
 		}
 		if current != nil {
@@ -503,36 +508,51 @@ type hostLookup struct{ sshDir, home string }
 // listHosts gives every concrete Host in the config, in file order, first definition wins. Files pulled in through
 // Include are listed read-only (treated like hand-written entries).
 func listHosts(text string, where *hostLookup) []HostEntry {
+	hosts, _ := parseHostInventory(text, where)
+	return hosts
+}
+
+func parseHostInventory(text string, where *hostLookup) ([]HostEntry, *parsedConfig) {
 	parsed := parseConfig(text)
 	entries := hostEntries(parsed, false)
 	if where != nil {
-		seenFiles := map[string]bool{}
-		var visit func(patterns []string, depth int)
-		visit = func(patterns []string, depth int) {
+		files := map[string]*parsedConfig{}
+		var visit func(p *parsedConfig, depth int)
+		visit = func(p *parsedConfig, depth int) {
 			if depth > 4 {
 				return
 			}
-			for _, pattern := range patterns {
-				for _, file := range expandInclude(pattern, where.sshDir, where.home) {
-					key := strings.ToLower(file)
-					if seenFiles[key] {
-						continue
+			for _, d := range p.directives {
+				if d.key != "include" {
+					continue
+				}
+				for _, pattern := range d.args {
+					for _, file := range expandInclude(pattern, where.sshDir, where.home) {
+						key := strings.ToLower(file)
+						if sub, seen := files[key]; seen {
+							if sub != nil {
+								d.included = append(d.included, sub)
+							}
+							continue
+						}
+						files[key] = nil
+						content, err := readText(file)
+						if err != nil {
+							continue
+						}
+						sub := parseConfig(content)
+						files[key] = sub
+						d.included = append(d.included, sub)
+						for _, e := range hostEntries(sub, true) {
+							e.File = file
+							entries = append(entries, e)
+						}
+						visit(sub, depth+1)
 					}
-					seenFiles[key] = true
-					content, err := readText(file)
-					if err != nil {
-						continue
-					}
-					sub := parseConfig(content)
-					for _, e := range hostEntries(sub, true) {
-						e.File = file
-						entries = append(entries, e)
-					}
-					visit(sub.includes, depth+1)
 				}
 			}
 		}
-		visit(parsed.includes, 0)
+		visit(parsed, 0)
 	}
 	seen := map[string]bool{}
 	var unique []HostEntry
@@ -542,7 +562,7 @@ func listHosts(text string, where *hostLookup) []HostEntry {
 			unique = append(unique, e)
 		}
 	}
-	return unique
+	return unique, parsed
 }
 
 // PublicHost is the host shape of `connect list` and the web API.

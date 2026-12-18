@@ -25,6 +25,8 @@ export const EN_DICT: Readonly<Record<string, string>> = {
   '免密失效': 'Auth Failed',
   '身份变了': 'Host Key Changed',
   '检查中': 'Checking',
+  '上次检测': 'Last checked',
+  '更新中': 'Updating',
   '还没测': 'Not Tested',
 
   '这台电脑': 'This PC',
