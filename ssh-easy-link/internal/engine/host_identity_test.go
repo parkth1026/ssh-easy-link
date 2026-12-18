@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
@@ -22,13 +23,28 @@ Host other
 `
 
 func TestHostStatusTrustLookup(t *testing.T) {
+	const hosts = "Host demo\n HostName 192.0.2.10\n Port 2222\nHost other\n HostName 192.0.2.11\n"
+	const fallback = "[192.0.2.10]:2222"
+	const dynamic = "Match originalhost demo exec \"false\"\n HostKeyAlias possible\n"
+	const pinned = "Host d*\n HostKeyAlias later\n"
 	for _, tc := range []struct{ name, config, id, ignored string }{
 		{"alias", trustConfig, "fixture-pin", "[192.0.2.10]:2222"},
 		{"hashed", trustConfig, "|1|AAAAAAAAAAAAAAAAAAAAAAAAAAA=|Np/YwFFKteIyHONUAOGiW8zE8i8=", "later"},
-		{"default", "Host demo\n HostName 192.0.2.10\n Port 2222\nHost other\n HostName 192.0.2.11\n", "[192.0.2.10]:2222", "fixture-pin"},
+		{"default", hosts, fallback, "fixture-pin"},
+		{"unmatched", "Match originalhost absent\n HostKeyAlias unused\n" + hosts, fallback, "unused"},
+		{"excluded", "Match originalhost d*,!demo\n HostKeyAlias unused\n" + hosts, fallback, "unused"},
+		{"negated", "Match !originalhost demo\n HostKeyAlias unused\n" + hosts, fallback, "noise"},
+		{"include before", "Include pins\n" + pinned + hosts, "fixture-pin", "later"},
+		{"include after", pinned + "Include pins\n" + hosts, "later", "fixture-pin"},
+		{"inactive include", "Host absent\n Include pins\n" + hosts, fallback, "fixture-pin"},
+		{"repeated include", "Host absent\n Include pins\nHost *\n Include pins\n" + pinned + hosts, "fixture-pin", "later"},
+		{"possible", dynamic + hosts, "possible", "noise"},
+		{"possible fallback", dynamic + hosts, fallback, "noise"},
+		{"definite after possible", dynamic + pinned + hosts, "later", fallback},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := statusFixture(t, tc.config)
+			statusWrite(t, filepath.Join(m.paths.SSHDir(), "pins"), "Host d*\n HostKeyAlias fixture-pin\n")
 			m.probe = func(_ context.Context, h *HostEntry) CheckResult { return CheckResult{Alias: h.Alias, State: "ok"} }
 			write := func(value, noise string) {
 				statusWrite(t, m.paths.KnownHosts(), tc.id+" ssh-ed25519 "+value+"\n"+tc.ignored+" ssh-ed25519 "+noise+"\n")
