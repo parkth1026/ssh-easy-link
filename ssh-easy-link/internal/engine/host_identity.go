@@ -21,7 +21,7 @@ func readInventory(paths Paths) ([]*hostRecord, error) {
 	}
 	tests := loadLastTests(paths)
 	var records []*hostRecord
-	hosts, configs := parseHostInventory(text, e.where())
+	hosts, config := parseHostInventory(text, e.where())
 	keys := map[string]string{}
 	for _, h := range hosts {
 		r := &hostRecord{target: h}
@@ -29,44 +29,26 @@ func readInventory(paths Paths) ([]*hostRecord, error) {
 		digest := sha256.New()
 		fmt.Fprintf(digest, "%q %d %q %t %q %q", h.IP, h.Port, deref(h.User), h.Managed, deref(h.OS), h.File)
 		var keyPaths []string
-		var hostKeyAlias string
-		for _, p := range configs {
-			active := true
-			for _, line := range p.lines {
-				d := parseDirective(line.text)
-				if d == nil {
-					continue
-				}
-				if d.key == "host" {
-					active = false
-					for _, pat := range splitArgs(d.value) {
-						match, _ := filepath.Match(strings.ToLower(strings.TrimPrefix(pat, "!")), strings.ToLower(h.Alias))
-						if match {
-							active = !strings.HasPrefix(pat, "!")
-							if !active {
-								break
-							}
-						}
-					}
-					continue
-				}
-				if d.key == "match" {
-					active = true
-				}
-				if !active {
-					continue
-				}
-				fmt.Fprintf(digest, " %q=%q", d.key, d.value)
-				if d.key == "hostkeyalias" && hostKeyAlias == "" {
-					hostKeyAlias = firstArg(d.value)
-				}
-				if d.key == "identityfile" {
-					value := firstArg(d.value)
-					keyPaths = append(keyPaths, e.identityOf(&HostEntry{IdentityFile: &value}))
-				}
+		var trustIDs []string
+		var aliasSet, keySet bool
+		config.walkIdentity(strings.ToLower(h.Alias), definite, make(map[*parsedConfig]applicability), func(d *directive, active applicability) {
+			fmt.Fprintf(digest, " %q=%q", d.key, d.value)
+			if len(d.args) == 0 {
+				return
 			}
-		}
-		if len(keyPaths) == 0 {
+			value := d.args[0]
+			switch d.key {
+			case "hostkeyalias":
+				if !aliasSet && value != "" {
+					trustIDs = append(trustIDs, value)
+					aliasSet = active == definite
+				}
+			case "identityfile":
+				keyPaths = append(keyPaths, e.identityOf(&HostEntry{IdentityFile: &value}))
+				keySet = keySet || active == definite
+			}
+		})
+		if !keySet {
 			keyPaths = append(keyPaths, paths.DefaultKey())
 		}
 		for _, key := range keyPaths {
@@ -77,11 +59,14 @@ func readInventory(paths Paths) ([]*hostRecord, error) {
 				fmt.Fprintf(digest, " %q %q", file, keys[file])
 			}
 		}
-		if hostKeyAlias == "" {
-			hostKeyAlias = h.HostID()
+		if !aliasSet {
+			trustIDs = append(trustIDs, h.HostID())
 		}
-		for _, entry := range entriesFor(trust, hostKeyAlias) {
-			fmt.Fprintf(digest, " %q %q %q", entry.marker, entry.keyType, entry.keyBlob)
+		for _, id := range trustIDs {
+			fmt.Fprintf(digest, " trust=%q", id)
+			for _, entry := range entriesFor(trust, id) {
+				fmt.Fprintf(digest, " %q %q %q", entry.marker, entry.keyType, entry.keyBlob)
+			}
 		}
 		copy(r.identity[:], digest.Sum(nil))
 		records = append(records, r)
@@ -108,4 +93,93 @@ func keyVersion(path string) string {
 		return "unreadable"
 	}
 	return string(hash.Sum(nil))
+}
+
+type applicability uint8
+
+const (
+	inactive applicability = iota
+	possible
+	definite
+)
+
+func (p *parsedConfig) walkIdentity(alias string, scope applicability, seen map[*parsedConfig]applicability, emit func(*directive, applicability)) {
+	if seen[p] >= scope {
+		return
+	}
+	seen[p] = scope
+	active := scope
+	for _, d := range p.directives {
+		switch d.key {
+		case "host":
+			active = inactive
+			if matchesAlias(alias, d.args) {
+				active = scope
+			}
+			continue
+		case "match":
+			active = min(scope, matchScope(alias, d.args))
+		}
+		if active == inactive {
+			continue
+		}
+		emit(d, active)
+		for _, child := range d.included {
+			child.walkIdentity(alias, active, seen, emit)
+		}
+	}
+}
+
+func matchesAlias(alias string, patterns []string) bool {
+	matched := false
+	for _, pat := range patterns {
+		if strings.HasPrefix(pat, "#") {
+			break
+		}
+		pattern, negated := strings.CutPrefix(pat, "!")
+		if ok, _ := filepath.Match(strings.ToLower(pattern), alias); ok {
+			if negated {
+				return false
+			}
+			matched = true
+		}
+	}
+	return matched
+}
+
+// A dynamic condition may select an alias, but cannot rule out later choices.
+func matchScope(alias string, args []string) applicability {
+	result := definite
+	for len(args) > 0 {
+		name, negated := strings.CutPrefix(strings.ToLower(args[0]), "!")
+		args = args[1:]
+		if strings.HasPrefix(name, "#") {
+			break
+		}
+		switch name {
+		case "all":
+			if negated {
+				return inactive
+			}
+		case "canonical", "final":
+			result = possible
+		case "originalhost":
+			if len(args) == 0 {
+				return possible
+			}
+			if matchesAlias(alias, strings.Split(args[0], ",")) == negated {
+				return inactive
+			}
+			args = args[1:]
+		case "exec", "host", "user", "localuser", "localnetwork", "tagged", "command":
+			if len(args) == 0 {
+				return possible
+			}
+			result = possible
+			args = args[1:]
+		default:
+			return possible
+		}
+	}
+	return result
 }
