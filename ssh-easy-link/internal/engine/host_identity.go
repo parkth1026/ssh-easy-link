@@ -29,6 +29,7 @@ func readInventory(paths Paths) ([]*hostRecord, error) {
 		digest := sha256.New()
 		fmt.Fprintf(digest, "%q %d %q %t %q %q", h.IP, h.Port, deref(h.User), h.Managed, deref(h.OS), h.File)
 		var keyPaths []string
+		var hostKeyAlias string
 		for _, p := range configs {
 			active := true
 			for _, line := range p.lines {
@@ -56,6 +57,9 @@ func readInventory(paths Paths) ([]*hostRecord, error) {
 					continue
 				}
 				fmt.Fprintf(digest, " %q=%q", d.key, d.value)
+				if d.key == "hostkeyalias" && hostKeyAlias == "" {
+					hostKeyAlias = firstArg(d.value)
+				}
 				if d.key == "identityfile" {
 					value := firstArg(d.value)
 					keyPaths = append(keyPaths, e.identityOf(&HostEntry{IdentityFile: &value}))
@@ -73,7 +77,10 @@ func readInventory(paths Paths) ([]*hostRecord, error) {
 				fmt.Fprintf(digest, " %q %q", file, keys[file])
 			}
 		}
-		for _, entry := range entriesFor(trust, h.HostID()) {
+		if hostKeyAlias == "" {
+			hostKeyAlias = h.HostID()
+		}
+		for _, entry := range entriesFor(trust, hostKeyAlias) {
 			fmt.Fprintf(digest, " %q %q %q", entry.marker, entry.keyType, entry.keyBlob)
 		}
 		copy(r.identity[:], digest.Sum(nil))
