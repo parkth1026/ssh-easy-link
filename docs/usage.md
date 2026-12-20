@@ -37,6 +37,8 @@ Use **Backups & Restore** on the computer that made the change. Select a v2 back
 
 | Symptom | What to check |
 | --- | --- |
+| Another application holds the clipboard | Check the process name if shown. If several remote tools sync the clipboard, keep sync on in only one tool and try again. |
+| Copy timed out or failed | Retry. For setup and SSH commands, select the command in the manual copy box and press Ctrl+C on Windows. A timeout alone does not identify a clipboard owner. |
 | The UI is in Chinese | Widen the window to at least 960 CSS pixels and select **EN** in the sidebar. |
 | Session expired | Reopen the executable. The one-time token disappears from the URL after loading. Refreshing clears unsaved forms. |
 | The remote computer is unreachable | Check that it is awake, that SSH is listening on the chosen port, and that the client has a route to it. |

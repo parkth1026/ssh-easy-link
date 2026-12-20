@@ -259,10 +259,12 @@ function EditFields({
 function RetrustComparisonFields({
   fingerprints,
   applying,
+  copyMessage,
   onCopyFingerprint,
 }: {
   fingerprints: HostFingerprints | null;
   applying: boolean;
+  copyMessage: string;
   onCopyFingerprint: () => void;
 }) {
   const { lang, t } = useI18n();
@@ -299,6 +301,7 @@ function RetrustComparisonFields({
           {t('复制')}
         </button>
       </div>
+      <div role="status" style={{ overflowWrap: 'anywhere' }}>{t(copyMessage)}</div>
     </>
   );
 }
@@ -378,6 +381,7 @@ function DialogUpperFields({
   applying,
   onNewAliasChange,
   onEditChange,
+  copyMessage,
   onCopyFingerprint,
   onRepairPasswordChange,
   onTogglePassword,
@@ -391,6 +395,7 @@ function DialogUpperFields({
   applying: boolean;
   onNewAliasChange: (next: string) => void;
   onEditChange: (next: Pick<DialogDraft, 'ip' | 'portText' | 'user'>) => void;
+  copyMessage: string;
   onCopyFingerprint: () => void;
   onRepairPasswordChange: (next: string) => void;
   onTogglePassword: () => void;
@@ -421,6 +426,7 @@ function DialogUpperFields({
         <RetrustComparisonFields
           fingerprints={fingerprints}
           applying={applying}
+          copyMessage={copyMessage}
           onCopyFingerprint={onCopyFingerprint}
         />
       );
@@ -575,6 +581,7 @@ export function DialogModalShell({
   onCancelClick,
   onNewAliasChange,
   onEditChange,
+  copyMessage,
   onCopyFingerprint,
   onRepairPasswordChange,
   onTogglePassword,
@@ -605,6 +612,7 @@ export function DialogModalShell({
   onCancelClick: () => void;
   onNewAliasChange: (next: string) => void;
   onEditChange: (next: Pick<DialogDraft, 'ip' | 'portText' | 'user'>) => void;
+  copyMessage: string;
   onCopyFingerprint: () => void;
   onRepairPasswordChange: (next: string) => void;
   onTogglePassword: () => void;
@@ -640,6 +648,7 @@ export function DialogModalShell({
             applying={applying}
             onNewAliasChange={onNewAliasChange}
             onEditChange={onEditChange}
+            copyMessage={copyMessage}
             onCopyFingerprint={onCopyFingerprint}
             onRepairPasswordChange={onRepairPasswordChange}
             onTogglePassword={onTogglePassword}

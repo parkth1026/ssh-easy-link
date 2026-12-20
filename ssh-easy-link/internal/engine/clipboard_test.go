@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -438,5 +439,16 @@ func TestClipboardBusyProcessEnvOverridesFakeAndFinal(t *testing.T) {
 
 	if _, macErr := WriteBootstrapClipboard("macos", 22); macErr == nil || macErr.Status != 400 {
 		t.Fatalf("macos bootstrap clipboard must return 400, got %+v", macErr)
+	}
+}
+
+func TestClipboardDeadlineDoesNotImplyOccupancy(t *testing.T) {
+	t.Setenv("SSH_EASY_LINK_FAKE_CLIPBOARD", "")
+	t.Setenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS", "")
+	ack := writeFinalClipboardWith("ssh fixture", "final", FinalClipboardFormats, func(clipboardWire) (bool, error) {
+		return false, context.DeadlineExceeded
+	})
+	if ack.OK || ack.Reason != "timeout" || ack.Process != "" || !strings.Contains(ack.Message, "超时") || strings.Contains(ack.Message, "占用") {
+		t.Fatalf("expected timeout without owner, got %+v", ack)
 	}
 }

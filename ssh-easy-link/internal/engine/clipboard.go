@@ -41,6 +41,7 @@ var BootstrapClipboardFormats = []string{
 }
 
 type ActionAck struct {
+	Reason  string `json:"reason,omitempty"`
 	OK      bool   `json:"ok"`
 	Process string `json:"process,omitempty"`
 	Message string `json:"message,omitempty"`
@@ -258,20 +259,20 @@ func clipboardBusyAck(proc string) ActionAck {
 	proc = strings.TrimSpace(proc)
 	if proc != "" {
 		return ActionAck{
-			OK:      false,
+			Reason:  "busy",
 			Process: proc,
 			Message: "剪贴板正被 " + proc + " 占用，请手动复制下面命令。",
 		}
 	}
 	return ActionAck{
-		OK:      false,
+		Reason:  "busy",
 		Message: clipboardBusyFallback,
 	}
 }
 
 func WriteFinalClipboard(text, purpose string, formats []string) ActionAck {
 	if purpose != "final" {
-		return ActionAck{OK: false, Message: clipboardFailMessage}
+		return ActionAck{Reason: "failed", Message: clipboardFailMessage}
 	}
 	return writeClipboardWith(text, "final", formats, launchClipboardWorkerResult)
 }
@@ -294,7 +295,7 @@ func WriteBootstrapClipboard(targetOS string, port int) (ActionAck, *WebResponse
 
 func writeFinalClipboardWith(text, purpose string, formats []string, launch func(clipboardWire) (bool, error)) ActionAck {
 	if purpose != "final" {
-		return ActionAck{OK: false, Message: clipboardFailMessage}
+		return ActionAck{Reason: "failed", Message: clipboardFailMessage}
 	}
 	return writeClipboardWith(text, purpose, formats, func(wire clipboardWire) (clipboardWorkerResult, error) {
 		ok, err := launch(wire)
@@ -305,7 +306,7 @@ func writeFinalClipboardWith(text, purpose string, formats []string, launch func
 func writeClipboardWith(text, purpose string, formats []string, launch func(clipboardWire) (clipboardWorkerResult, error)) ActionAck {
 	targetFormats, ok := validClipboardFormats(text, purpose, formats)
 	if !ok {
-		return ActionAck{OK: false, Message: clipboardFailMessage}
+		return ActionAck{Reason: "failed", Message: clipboardFailMessage}
 	}
 	if busyProc := strings.TrimSpace(os.Getenv("SSH_EASY_LINK_CLIPBOARD_BUSY_PROCESS")); busyProc != "" {
 		return clipboardBusyAck(busyProc)
@@ -317,23 +318,23 @@ func writeClipboardWith(text, purpose string, formats []string, launch func(clip
 	}
 	if rec := os.Getenv("SSH_EASY_LINK_FAKE_CLIPBOARD"); rec != "" {
 		if os.Getenv("SSH_EASY_LINK_FAKE_CLIPBOARD_FAIL") == "1" {
-			return ActionAck{OK: false, Message: clipboardBusyMessage}
+			return ActionAck{Reason: "busy", Message: clipboardBusyMessage}
 		}
 		line, err := marshal(wire)
 		if err != nil || appendLineFile(rec, append(line, '\n')) != nil {
-			return ActionAck{OK: false, Message: clipboardFailMessage}
+			return ActionAck{Reason: "failed", Message: clipboardFailMessage}
 		}
 		return ActionAck{OK: true}
 	}
 	res, err := launch(wire)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return clipboardBusyAck("")
+		return ActionAck{Reason: "timeout", Message: "写入剪贴板超时，请重试。"}
 	}
 	if res.busy {
 		return clipboardBusyAck(res.process)
 	}
 	if err != nil || !res.ok {
-		return ActionAck{OK: false, Message: clipboardFailMessage}
+		return ActionAck{Reason: "failed", Message: clipboardFailMessage}
 	}
 	return ActionAck{OK: true}
 }

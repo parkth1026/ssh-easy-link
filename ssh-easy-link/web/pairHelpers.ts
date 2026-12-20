@@ -1,4 +1,4 @@
-import type { HostItem, PairOS } from './types';
+import type { ActionAck, HostItem, PairOS } from './types';
 
 export interface ParsedAddress {
   ip: string;
@@ -40,10 +40,13 @@ export function formatHostEndpoint(host: { user: string; ip: string; port: numbe
   return `${host.user}@${host.ip}${host.port === 22 ? '' : `:${host.port}`}`;
 }
 
-export function formatBusyClipboardMessage(process?: string, message?: string): string {
-  if (message) return message;
-  if (process) return `剪贴板正被 ${process} 占用，请手动复制下面命令。`;
-  return '剪贴板被其他程序占用，请手动复制下面命令。';
+export function formatClipboardFailure({ reason, process, message }: Omit<ActionAck, 'ok'>): string {
+  if (reason === 'busy') {
+    const owner = process || '其他程序';
+    return `剪贴板正被 ${owner} 占用。若多个远程工具同步剪贴板，请只在一个工具中开启同步，然后重试。`;
+  }
+  if (reason === 'timeout') return '写入剪贴板超时，请重试。';
+  return message || '无法写入剪贴板，请选中文本手动复制。';
 }
 
 function isLoopbackOrLocalIp(ip: string, localIps: readonly string[]): boolean {

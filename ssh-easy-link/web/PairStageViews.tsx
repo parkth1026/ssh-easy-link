@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { ApiClient } from './api';
 import { useI18n } from './i18n';
 import { Icon } from './icons';
-import { formatBusyClipboardMessage, formatHostEndpoint } from './pairHelpers';
+import { formatClipboardFailure, formatHostEndpoint } from './pairHelpers';
 import type { PairProbeMode } from './PairRemoteCard';
 import type { EngineReport } from './types';
 
@@ -224,12 +224,13 @@ export function PairRunningView({
   );
 }
 
-function resolveInitialDoneBusy(report: EngineReport): string {
-  if (report.Meta?.clipboard !== 'busy') return '';
-  return formatBusyClipboardMessage(
-    report.Meta.clipboardProcess,
-    report.Meta.clipboardMessage,
-  );
+function initialCopyError({ Meta }: EngineReport): string {
+  if (!Meta?.clipboard || Meta.clipboard === 'written') return '';
+  return formatClipboardFailure({
+    reason: Meta.clipboard,
+    process: Meta.clipboardProcess,
+    message: Meta.clipboardMessage,
+  });
 }
 
 function resolveDoneAccountDetail(report: EngineReport, user: string): string {
@@ -293,7 +294,7 @@ export function PairDoneView({
 }) {
   const { t } = useI18n();
   const [clipboardOk, setClipboardOk] = useState(() => report.Meta?.clipboard === 'written');
-  const [busyMessage, setBusyMessage] = useState(() => resolveInitialDoneBusy(report));
+  const [copyError, setCopyError] = useState(() => initialCopyError(report));
 
   const sshCommand = `ssh ${alias}`;
   const accountDetail = resolveDoneAccountDetail(report, user);
@@ -304,10 +305,10 @@ export function PairDoneView({
       const ack = await apiClient.writeClipboard(sshCommand);
       if (!ack.ok) {
         setClipboardOk(false);
-        setBusyMessage(formatBusyClipboardMessage(ack.process, ack.message));
+        setCopyError(formatClipboardFailure(ack));
         return;
       }
-      setBusyMessage('');
+      setCopyError('');
       setClipboardOk(true);
       onNotify('已复制到剪贴板');
     } catch (error) {
@@ -378,9 +379,9 @@ export function PairDoneView({
             {clipboardOk ? t('已复制') : t('复制')}
           </button>
         </div>
-        {busyMessage && (
+        {copyError && (
           <ManualCopyFallback
-            message={busyMessage}
+            message={copyError}
             value={sshCommand}
             ariaLabel="手动复制连接命令"
           />

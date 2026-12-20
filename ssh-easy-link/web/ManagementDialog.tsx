@@ -16,7 +16,7 @@ import {
   type DialogDraft,
   type FieldKey,
 } from './DialogFields';
-import { parsePortToken } from './pairHelpers';
+import { formatClipboardFailure, parsePortToken } from './pairHelpers';
 import type {
   ActiveModal,
   ApiErrorEnvelope,
@@ -172,26 +172,6 @@ function interpretApplyReport(report: EngineReport): string | null {
     report.Success === true &&
     !report.Rows?.some(row => row.State === 'FAIL');
   return succeeded ? null : reportFailureMessage(report);
-}
-
-async function copyFreshFingerprint(
-  apiClient: ApiClient,
-  fresh: string | null | undefined,
-  isClosed: () => boolean,
-  onNotify: (message: string, options?: { error?: boolean }) => void,
-  onApiError: (error: unknown) => void,
-): Promise<void> {
-  if (!fresh || isClosed()) return;
-  try {
-    const result = await apiClient.writeClipboard(fresh);
-    if (isClosed()) return;
-    onNotify(
-      result.ok ? '已复制到剪贴板' : result.message || '剪贴板复制失败。',
-      result.ok ? undefined : { error: true },
-    );
-  } catch (error) {
-    if (!isClosed()) onApiError(error);
-  }
 }
 
 function buildApplyPayload(
@@ -460,6 +440,8 @@ export function ManagementDialog({
     showPassword: false,
     repairPassword: '',
   }));
+  const copyAttempt = useRef(0);
+  const [copyMessage, setCopyMessage] = useState('');
   const [fingerprints, setFingerprints] = useState<HostFingerprints | null>(null);
   const [planning, setPlanning] = useState(false);
   const [planRows, setPlanRows] = useState<ReportRow[]>([]);
@@ -561,6 +543,23 @@ export function ManagementDialog({
     (action === 'retrust' && !draft.trustChecked) ||
     (action === 'repair' && draft.repairPassword.length === 0);
 
+  async function copyFreshFingerprint() {
+    if (!fingerprints?.new || closedRef.current) return;
+    const attempt = ++copyAttempt.current;
+    setCopyMessage('');
+    try {
+      const result = await apiClient.writeClipboard(fingerprints.new);
+      if (closedRef.current || attempt !== copyAttempt.current) return;
+      setCopyMessage(result.ok ? '已复制到剪贴板' : formatClipboardFailure(result));
+    } catch (error) {
+      if (closedRef.current || attempt !== copyAttempt.current) return;
+      const parsed = parseDialogApiError(action, error);
+      if (!parsed) return;
+      setCopyMessage(parsed.generalError);
+      if (parsed.reportUnhandled) onError(error);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (confirmDisabled || !reviewed) return;
@@ -657,15 +656,8 @@ export function ManagementDialog({
         const built = buildEditParams(next.ip, next.portText, next.user);
         void runPlan(built.body, built.portInvalid);
       }}
-      onCopyFingerprint={() =>
-        void copyFreshFingerprint(
-          apiClient,
-          fingerprints?.new,
-          () => closedRef.current,
-          onNotify,
-          applyApiError,
-        )
-      }
+      copyMessage={copyMessage}
+      onCopyFingerprint={copyFreshFingerprint}
       onRepairPasswordChange={repairPassword => patchDraft({ repairPassword })}
       onTogglePassword={() => patchDraft({ showPassword: !draft.showPassword })}
       onTrustChange={trustChecked => patchDraft({ trustChecked })}

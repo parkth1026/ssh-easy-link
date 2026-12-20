@@ -15,6 +15,7 @@ import {
   defaultPairAlias,
   deriveRemoteOutputPreview,
   deriveSubnetExamples,
+  formatClipboardFailure,
   groupedFingerprint,
   parseAddressInput,
   validatePairAlias,
@@ -1028,7 +1029,7 @@ async function copyFailureDiagnostic(
   try {
     const ack = await apiClient.writeClipboard(JSON.stringify(failure.report, null, 2));
     if (!ack.ok) {
-      onNotify(ack.message || '剪贴板暂时不可用，请手动复制。', { error: true });
+      onNotify(formatClipboardFailure(ack), { error: true });
       return;
     }
     onCopied();

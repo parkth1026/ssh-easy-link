@@ -170,6 +170,43 @@ test('O7 修改连接信息：先显示计划，保存后才执行并完整测�
   ).toBe(true);
 });
 
+for (const en of [false, true]) {
+  test(`O8 copy feedback stays inside the identity dialog (${en ? 'en' : 'zh'})`, async ({ page, app }) => {
+    await page.setViewportSize({ width: 700, height: 540 });
+    app.setHosts(HOSTS);
+    app.setQuick(QUICK);
+    const url = new URL(app.url);
+    if (en) url.search = '?lang=en';
+    await page.goto(url.toString());
+    await page.getByRole('button', { name: (en ? 'Copy ssh ' : '复制 ssh ') + ALIASES.ok, exact: true }).click();
+    await expect(page.locator('.toasts:popover-open .toast')).toBeVisible();
+
+    const card = page.locator('.hcard').filter({ has: page.getByRole('link', { name: ALIASES.changed, exact: true }) });
+    const compare = card.getByRole('button', { name: en ? 'Compare Key' : /指纹|身份/ });
+    await compare.click();
+    const dialog = page.getByRole('dialog');
+    const copy = dialog.getByRole('button', { name: en ? 'Copy' : '复制', exact: true });
+    const trust = dialog.getByRole('button', { name: en ? 'Trust New Key' : '信任新身份' });
+    const status = dialog.getByRole('status');
+    await page.route('**/api/clipboard', route => route.fulfill({
+      json: { ok: false, reason: 'busy', process: 'fixture-sync.exe' },
+    }), { times: 1 });
+    for (const message of [/fixture-sync\.exe/, en ? /^Copied to clipboard$/ : /^已复制到剪贴板$/]) {
+      await copy.click();
+      await expect(status).toHaveText(message);
+      await expect(status).toBeInViewport({ ratio: 0.95 });
+      await expect(copy).toBeFocused();
+      await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+      await expect(trust).toBeDisabled();
+    }
+    await dialog.getByRole('button', { name: en ? 'Do Not Connect' : '先不连' }).click();
+    await compare.click();
+    await expect(dialog).toBeVisible();
+    await expect(status).toBeEmpty();
+    expect(applyCalls(app, ALIASES.changed, 'retrust')).toHaveLength(0);
+  });
+}
+
 test('O8 指纹变化：安全按钮先获焦，勾选才允许信任新身份', async ({ page, app }, testInfo) => {
   const alias = ALIASES.ok;
   const old = 'SHA256:q3Vb8w1mK0x9Yt2Lr7cZpN4eHs6aFjD5uGi8oQwE1kU';
