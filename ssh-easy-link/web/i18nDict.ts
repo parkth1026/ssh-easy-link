@@ -79,6 +79,7 @@ export const EN_DICT: Readonly<Record<string, string>> = {
   '操作没有完成，请重新核对。': 'Operation did not complete. Please double-check.',
   '操作未完成。': 'Operation did not complete.',
   '剪贴板暂时不可用，请手动复制。': 'Clipboard is temporarily unavailable. Please copy manually.',
+  '写入剪贴板超时，请重试。': 'Writing to the clipboard timed out. Try again.',
   '剪贴板复制失败。': 'Failed to copy to clipboard.',
   '无法写入剪贴板，请选中文本手动复制。': 'Cannot write to clipboard. Please select and copy manually.',
   '剪贴板被其他程序占用。': 'Clipboard is locked by another application.',
@@ -630,6 +631,10 @@ export const EN_PATTERNS: readonly PatternRule[] = [
 
   [/^已连好「(.+)」$/, alias => `Connected "${alias}"`],
   [/^对方密码不对，或账号 (.+) 不存在$/, user => `Incorrect target password, or user ${user} does not exist`],
+  [
+    /^剪贴板正被 (.+) 占用。若多个远程工具同步剪贴板，请只在一个工具中开启同步，然后重试。$/,
+    proc => `Clipboard is locked by ${proc === '其他程序' ? 'another application' : proc}. If several remote tools sync the clipboard, keep sync on in only one tool and try again.`,
+  ],
   [
     /^剪贴板正被 (.+) 占用，请手动复制下面命令。$/,
     proc => `Clipboard is locked by ${proc}. Copy the command below manually.`,

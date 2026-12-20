@@ -61,7 +61,7 @@ export interface EngineReport {
     Alias?: string;
     retry?: 'bootstrap' | 'password' | 'all';
     rolledBack?: boolean;
-    clipboard?: string;
+    clipboard?: 'written' | ClipboardFailure;
     clipboardProcess?: string;
     clipboardMessage?: string;
     [key: string]: unknown;
@@ -126,7 +126,10 @@ export interface HostFingerprints {
   new: string | null;
 }
 
+export type ClipboardFailure = 'busy' | 'timeout' | 'failed';
+
 export interface ActionAck {
+  reason?: ClipboardFailure;
   ok: boolean;
   process?: string;
   message?: string;

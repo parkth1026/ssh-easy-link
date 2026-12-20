@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { withLab } from './lab.mjs';
 
@@ -23,3 +24,17 @@ for (const [title, tempPassword] of [
     });
   });
 }
+
+test('Automatic copy distinguishes write failure from contention', () =>
+  withLab({}, async ({ web, body }) => {
+    fs.mkdirSync(web.clipboardFile);
+    const { json } = await web.request('/api/pair/link', { body });
+    assert.equal(json.Success, true);
+    assert.equal(json.Meta.clipboard, 'failed');
+    assert.deepEqual(fs.readdirSync(web.clipboardFile), []);
+    fs.rmdirSync(web.clipboardFile);
+    const text = `ssh ${body.alias}`;
+    const retry = await web.request('/api/clipboard', { body: { purpose: 'final', text } });
+    assert.deepEqual(retry.json, { ok: true });
+    assert.equal(JSON.parse(fs.readFileSync(web.clipboardFile, 'utf8')).text, text);
+  }));

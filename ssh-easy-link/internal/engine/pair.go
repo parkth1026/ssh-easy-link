@@ -786,7 +786,7 @@ func WebPairLink(body map[string]any) WebResponse {
 		if clipAck.OK {
 			r.Meta.Set("clipboard", "written")
 		} else {
-			r.Meta.Set("clipboard", "busy")
+			r.Meta.Set("clipboard", clipAck.Reason)
 			if clipAck.Process != "" {
 				r.Meta.Set("clipboardProcess", clipAck.Process)
 			}

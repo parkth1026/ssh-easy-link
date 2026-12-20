@@ -17,7 +17,7 @@ import { HostListView } from './HostListView';
 import { useI18n } from './i18n';
 import { InboundView } from './InboundView';
 import { ManagementDialog } from './ManagementDialog';
-import { sortHostsNaturally } from './pairHelpers';
+import { formatClipboardFailure, sortHostsNaturally } from './pairHelpers';
 import { PairWorkspace } from './PairWorkspace';
 import {
   DisconnectedCard,
@@ -176,7 +176,7 @@ function useHostDetailActions({
       try {
         const res = await apiClient.writeClipboard(text);
         if (!res.ok) {
-          throw new Error(res.message ?? '剪贴板暂时不可用，请手动复制。');
+          throw new Error(formatClipboardFailure(res));
         }
         setCopiedKey(key);
         notify('已复制');

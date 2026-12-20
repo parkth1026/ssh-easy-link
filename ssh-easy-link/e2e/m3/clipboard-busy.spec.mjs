@@ -17,6 +17,7 @@ test('AC-006 P1 引导命令复制遇到剪贴板被占用：提示占用进程�
   await remoteCard.getByRole('button', { name: '复制命令', exact: true }).click();
 
   await expect(remoteCard).toContainText('rdpclip.exe');
+  await expect(remoteCard).toContainText('只在一个工具中开启同步');
   const manualBox = remoteCard.getByRole('textbox', { name: /手动复制/ });
   await expect(manualBox).toBeVisible();
   await expect(manualBox).toHaveAttribute('readonly', '');
@@ -64,5 +65,41 @@ test('AC-006 P6 完成页写剪贴板遇到被占用：提示占用进程名并�
       : 0
   ));
   expect(selectedLength).toBe(`ssh ${expectedAlias}`.length);
+  await expect(page.locator('.manual-fallback')).toContainText('只在一个工具中开启同步');
+  const retry = page.getByRole('button', { name: '复制', exact: true });
+  app.setClipboardFailure('timeout');
+  await retry.click();
+  await expect(page.locator('.manual-fallback')).toContainText('超时');
+  await expect(page.locator('.manual-fallback')).not.toContainText(/占用|同步/);
+  await expect(manualBox).toHaveValue(`ssh ${expectedAlias}`);
+  expect(app.clipboardCalls).toHaveLength(0);
+  app.setClipboardFailure(null);
+  await retry.click();
+  await expect(manualBox).toHaveCount(0);
+  expect(app.clipboardCalls).toHaveLength(1);
   await app.assertZeroMarkerLeak(page);
 });
+
+for (const reason of ['failed', 'timeout', 'busy']) {
+  test(`Automatic copy: ${reason} keeps the SSH command available`, async ({ page, app }) => {
+    app.setClipboardFailure(reason);
+    app.setProbe({ ready: true, detectedOs: 'windows', hostKey: { fingerprint: TARGET_FP } });
+    await app.open(page);
+    await page.getByRole('button', { name: '连一台新电脑' }).first().click();
+    await page.locator('#pair-ip').fill(TARGET_IP);
+    await expect(page.getByText('✓ SSH 已就绪')).toBeVisible();
+    await page.locator('#pair-user').fill('sel_nonexistent_probe_user');
+    await page.locator('#pair-pw').fill(MARKER_PW);
+    await page.locator('#start-pair').click();
+    const fallback = page.locator('.manual-fallback');
+    await expect(fallback.getByRole('textbox')).toHaveValue('ssh win-192-0-2-20');
+    if (reason === 'busy') {
+      await expect(fallback).toContainText('只在一个工具中开启同步');
+    } else {
+      await expect(fallback).not.toContainText(/占用|同步/);
+      await expect(fallback).toContainText(reason === 'timeout' ? '超时' : '无法写入');
+    }
+    expect(app.clipboardCalls).toHaveLength(0);
+    await app.assertZeroMarkerLeak(page);
+  });
+}

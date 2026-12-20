@@ -195,3 +195,18 @@ test('样例 A 侧栏嵌套主机树与别名自然排序：乱序登记按 work
   await expect(page.getByRole('heading', { level: 1, name: 'worker001', exact: true })).toBeVisible();
   await expect(sideTree.locator('.side-host-btn', { hasText: 'worker001' })).toHaveAttribute('aria-current', 'true');
 });
+
+test('Clipboard notification names the owner without referring to a command below', async ({ page, app }) => {
+  app.setHosts(HOSTS);
+  app.setQuick(QUICK);
+  await app.open(page);
+  await page.route('**/api/clipboard', route => route.fulfill({
+    json: { ok: false, reason: 'busy', process: 'rdpclip.exe', message: '请手动复制下面命令。' },
+  }));
+  await card(page, ok).getByRole('button', { name: `复制 ssh ${ok}`, exact: true }).click();
+  const notice = page.getByRole('region', { name: '通知' });
+  await expect(notice).toContainText('rdpclip.exe');
+  await expect(notice).toContainText('只在一个工具中开启同步');
+  await expect(notice).not.toContainText('下面命令');
+  expect(app.clipboardCalls).toHaveLength(0);
+});

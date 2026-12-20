@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, type ApiClient } from './api';
 import { useI18n } from './i18n';
 import { getOsMeta, Icon, OsBadge } from './icons';
-import { formatBusyClipboardMessage, type RemoteOutputPreview } from './pairHelpers';
+import { formatClipboardFailure, type RemoteOutputPreview } from './pairHelpers';
 import { ManualCopyFallback } from './PairStageViews';
 import type { BootstrapInfo, PairOS } from './types';
 
@@ -157,11 +157,11 @@ export function PairRemoteCard({
   const { t } = useI18n();
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
   const [copiedKey, setCopiedKey] = useState('');
-  const [busyState, setBusyState] = useState<{ key: string; message: string } | null>(null);
+  const [copyErrorState, setCopyErrorState] = useState<{ key: string; message: string } | null>(null);
 
   const activeKey = `${targetOs}:${effectivePort}`;
   const isCopied = copiedKey === activeKey;
-  const activeBusyMessage = busyState?.key === activeKey ? busyState.message : '';
+  const activeCopyError = copyErrorState?.key === activeKey ? copyErrorState.message : '';
   const bootstrapText = bootstrap?.shell === targetOs ? (bootstrap.text ?? '') : '';
 
   useEffect(() => {
@@ -188,13 +188,13 @@ export function PairRemoteCard({
       const ack = await apiClient.writeBootstrapClipboard(targetOs, effectivePort);
       if (!ack.ok) {
         setCopiedKey('');
-        setBusyState({
+        setCopyErrorState({
           key: activeKey,
-          message: formatBusyClipboardMessage(ack.process, ack.message),
+          message: formatClipboardFailure(ack),
         });
         return;
       }
-      setBusyState(null);
+      setCopyErrorState(null);
       setCopiedKey(activeKey);
       onNotify('已复制到剪贴板');
     } catch (error) {
@@ -260,9 +260,9 @@ export function PairRemoteCard({
                 {isCopied ? t('已复制') : t('复制命令')}
               </button>
             </div>
-            {activeBusyMessage && (
+            {activeCopyError && (
               <ManualCopyFallback
-                message={activeBusyMessage}
+                message={activeCopyError}
                 value={bootstrapText}
                 ariaLabel="手动复制引导命令"
               />

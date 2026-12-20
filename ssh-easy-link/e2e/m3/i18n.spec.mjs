@@ -99,6 +99,7 @@ test('M3 EN mode: Pair Workspace form, OS tabs, clipboard busy fallback, validat
   app.setClipboardBusy('rdpclip.exe');
   await page.locator('.card-remote .code button').click();
   await expect(page.locator('.manual-fallback')).toBeVisible();
+  await expect(page.locator('.manual-fallback')).toContainText('only one');
   await assertZeroCjkLeak(page, 'M3 Pair clipboard busy fallback');
   app.setClipboardBusy(null);
 
@@ -223,6 +224,7 @@ test('M3 EN mode: Pair running view and done view (including clipboard-busy manu
   app.releaseLink();
   await expect(page.locator('.done-hero h2')).toBeVisible();
   await expect(page.locator('.manual-fallback')).toBeVisible();
+  await expect(page.locator('.manual-fallback')).toContainText('only one');
   await assertZeroCjkLeak(page, 'M3 Pair done view');
   await assertNoHorizontalScroll(page);
 

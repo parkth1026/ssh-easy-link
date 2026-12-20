@@ -17,6 +17,7 @@ test('AC-006 假剪贴板模拟被进程 X 占用时，bootstrap 与 final 复�
     body: { purpose: 'bootstrap', os: 'windows', port: 22 },
   });
   expect(bootRes.status).toBe(200);
+  expect(bootRes.json.reason).toBe('busy');
   expect(bootRes.json.ok).toBe(false);
   expect(bootRes.json.message).toContain('rdpclip.exe');
 
@@ -28,5 +29,16 @@ test('AC-006 假剪贴板模拟被进程 X 占用时，bootstrap 与 final 复�
   expect(finalRes.json.message).toContain('rdpclip.exe');
   expect(finalRes.json.message.includes('ssh 办公室电脑')).toBe(false);
 
+  expect(fs.existsSync(ctx.clipboardFile)).toBe(false);
+});
+
+test('Busy clipboard without an owner does not record a write', async () => {
+  ctx = await startSandboxWeb('', { SSH_EASY_LINK_FAKE_CLIPBOARD_FAIL: '1' });
+  const { json } = await ctx.request('/api/clipboard', {
+    body: { purpose: 'final', text: 'ssh fixture' },
+  });
+  expect(json.ok).toBe(false);
+  expect(json.reason).toBe('busy');
+  expect(json.process).toBe(undefined);
   expect(fs.existsSync(ctx.clipboardFile)).toBe(false);
 });

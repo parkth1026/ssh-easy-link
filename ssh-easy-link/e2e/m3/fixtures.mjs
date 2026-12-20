@@ -239,7 +239,7 @@ export const test = base.extend({
     let linkGate = null;
     let linkInFlight = false;
     let linkCancelled = false;
-    let clipboardBusyProcess = null;
+    let clipboardFailure = null;
 
     const plans = new Map();
     const applies = new Map();
@@ -309,13 +309,7 @@ export const test = base.extend({
       async writeClipboard(payload) {
         const body = payload.body ?? {};
         const purpose = payload.purpose || body.purpose;
-        if (clipboardBusyProcess) {
-          return {
-            ok: false,
-            process: clipboardBusyProcess,
-            message: `剪贴板正被 ${clipboardBusyProcess} 占用，请手动复制下面命令。`,
-          };
-        }
+        if (clipboardFailure) return clipboardFailure;
         if (purpose === 'bootstrap') {
           if (Object.hasOwn(body, 'text')) {
             return {
@@ -384,16 +378,12 @@ export const test = base.extend({
             remoteHost: 'REMOTE-NODE',
             passwordLoginRestored: true,
             sshdRestarted: true,
-            clipboard: clipboardBusyProcess ? 'busy' : 'written',
-            ...(clipboardBusyProcess
-              ? {
-                  clipboardProcess: clipboardBusyProcess,
-                  clipboardMessage: `剪贴板正被 ${clipboardBusyProcess} 占用，请手动复制下面命令。`,
-                }
-              : {}),
+            clipboard: clipboardFailure?.reason ?? 'written',
+            clipboardProcess: clipboardFailure?.process,
+            clipboardMessage: clipboardFailure?.message,
           };
 
-          if (!clipboardBusyProcess) {
+          if (!clipboardFailure) {
             clipboardCalls.push({
               purpose: 'final',
               text: `ssh ${alias}`,
@@ -579,7 +569,15 @@ export const test = base.extend({
           linkGate = null;
         },
         setClipboardBusy: processName => {
-          clipboardBusyProcess = processName;
+          clipboardFailure = processName && {
+            ok: false,
+            reason: 'busy',
+            process: processName,
+            message: `剪贴板正被 ${processName} 占用，请手动复制下面命令。`,
+          };
+        },
+        setClipboardFailure: reason => {
+          clipboardFailure = reason && { ok: false, reason };
         },
         setPlan: (alias, action, value) => {
           plans.set(key(alias, action), value);
