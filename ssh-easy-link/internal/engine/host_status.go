@@ -218,7 +218,7 @@ func (m *HostStatusManager) runQuick(r *hostRecord, j *hostJob) {
 	defer close(j.done)
 	select {
 	case m.slots <- struct{}{}:
-		if r.ctx.Err() == nil {
+		if m.ctx.Err() == nil && r.ctx.Err() == nil {
 			j.result = m.probe(r.ctx, &r.target)
 		}
 		<-m.slots

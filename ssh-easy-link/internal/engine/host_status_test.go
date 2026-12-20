@@ -116,6 +116,19 @@ func TestHostStatusProgressJoinAndStop(t *testing.T) {
 	}
 }
 
+func TestHostStatusStopBeforeHostCancellation(t *testing.T) {
+	m := NewHostStatusManager(Paths{})
+	m.probe = func(context.Context, *HostEntry) CheckResult {
+		t.Fatal("quick probe started after manager cancellation")
+		return CheckResult{}
+	}
+	j := &hostJob{done: make(chan struct{})}
+	r := &hostRecord{ctx: context.WithoutCancel(m.ctx), quick: j, latest: j}
+	m.workers.Add(1)
+	m.cancel()
+	m.runQuick(r, j)
+}
+
 func TestHostStatusLateCompletion(t *testing.T) {
 	const cfg = "Host demo\n HostName 127.0.0.1\n Port "
 	m := statusFixture(t, cfg+"1")
