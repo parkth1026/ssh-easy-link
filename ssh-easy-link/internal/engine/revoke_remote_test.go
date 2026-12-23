@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -228,6 +229,9 @@ func TestConnectRemoveRevokeRemoteCrossOSAndLockoutGuard(t *testing.T) {
 	})
 
 	t.Run("windows_blocks_last_key_when_password_disabled", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("Windows PowerShell integration test runs on Windows")
+		}
 		_, authKeys := seedInitiatorAndRemoteForRevoke(
 			t, fakeSSH, "winlast", "windows",
 			"Port 22\r\nPasswordAuthentication no\r\n",
@@ -246,6 +250,9 @@ func TestConnectRemoveRevokeRemoteCrossOSAndLockoutGuard(t *testing.T) {
 	})
 
 	t.Run("windows_revokes_last_key_when_password_enabled", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("Windows PowerShell integration test runs on Windows")
+		}
 		_, authKeys := seedInitiatorAndRemoteForRevoke(
 			t, fakeSSH, "winpwyes", "windows",
 			"Port 22\r\nPasswordAuthentication yes\r\nAuthenticationMethods publickey password\r\n",
