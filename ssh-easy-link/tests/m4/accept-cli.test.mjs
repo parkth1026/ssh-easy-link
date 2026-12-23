@@ -182,6 +182,28 @@ test('AC-006 accept 子命令管理员 --apply 生效且 accept status --json �
   expect(webStatus.status).toBe(200);
   expect(cliOnWebBox.json).toEqual(webStatus.json);
 
+  const blockedRevoke = run(['accept', 'revoke', '--fingerprint', fp1, '--apply', '--json'], {
+    env: {
+      ...webCtx.env,
+      SSH_EASY_LINK_LOCAL_SANDBOX: localSandbox,
+      SSH_EASY_LINK_FAKE_ADMIN: '1',
+    },
+    exe,
+  });
+  expect(blockedRevoke.code).toBe(1);
+  expect(blockedRevoke.json.Success).toBe(false);
+  expect(blockedRevoke.json.Meta?.reason).toBe('NO_AUTHORIZED_KEYS');
+
+  const reopenPw = run(['accept', 'password-login', '--enabled', 'true', '--apply', '--json'], {
+    env: {
+      ...webCtx.env,
+      SSH_EASY_LINK_LOCAL_SANDBOX: localSandbox,
+      SSH_EASY_LINK_FAKE_ADMIN: '1',
+    },
+    exe,
+  });
+  expect(reopenPw.code).toBe(0);
+
   const revokeRes = run(['accept', 'revoke', '--fingerprint', fp1, '--apply', '--json'], {
     env: {
       ...webCtx.env,

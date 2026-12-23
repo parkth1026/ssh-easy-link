@@ -50,6 +50,25 @@ func (windowsPlatformAdapter) ManagedRestorePaths(e *Engine) ([]string, []string
 	return adminPaths, nil, nil
 }
 
+func (windowsPlatformAdapter) InboundAuthPaths(e *Engine) (string, string, error) {
+	if sandboxDir := localSandboxDir(); sandboxDir != "" {
+		st, err := loadOrInitSandboxState(sandboxDir)
+		if err != nil {
+			return "", "", err
+		}
+		return st.SshdConfigPath, st.AdminKeysPath, nil
+	}
+	service, err := e.host.service()
+	if err != nil {
+		service = nil
+	}
+	cfgPath := ""
+	if service != nil {
+		cfgPath = service.config
+	}
+	return cfgPath, e.prodAuthorizedKeysPath(), nil
+}
+
 func (windowsPlatformAdapter) AfterRestore(e *Engine, m *manifest) (bool, error) {
 	if sandboxDir := localSandboxDir(); sandboxDir != "" {
 		st, err := loadOrInitSandboxState(sandboxDir)

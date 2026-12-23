@@ -372,3 +372,73 @@ func TestM5UfwLocaleEnvPeerResetAndUnixAcceptCheck(t *testing.T) {
 		t.Fatalf("macos accept check failed: code=%d res=%v", macCode, macCheck)
 	}
 }
+
+func TestM5UnixRevokeAndRestoreLockoutGuards(t *testing.T) {
+	inst := true
+	parsedA, err := parsePublicKey(testPubKeyA)
+	if err != nil {
+		t.Fatalf("parsePublicKey A: %v", err)
+	}
+	parsedB, err := parsePublicKey(testPubKeyB)
+	if err != nil {
+		t.Fatalf("parsePublicKey B: %v", err)
+	}
+
+	for _, platform := range []string{"linux", "macos"} {
+		_, _, sandboxDir, _ := setupM5Sandbox(t, platform, fakePlatformState{
+			Computer:  platform + "-lockout-box",
+			User:      "devops",
+			Tools:     []string{"systemctl", "launchctl", "open", "pkexec", "sudo", "ufw", "chmod", "sshd"},
+			Unit:      "sshd",
+			Installed: &inst,
+			Running:   true,
+		})
+		keyDir := t.TempDir()
+		pubFileA := filepath.Join(keyDir, "a.pub")
+		pubFileB := filepath.Join(keyDir, "b.pub")
+		_ = os.WriteFile(pubFileA, []byte(testPubKeyA+"\n"), 0o600)
+		_ = os.WriteFile(pubFileB, []byte(testPubKeyB+"\n"), 0o600)
+
+		t.Setenv("SSH_EASY_LINK_FAKE_ADMIN", "0")
+		if code, res, _ := runCLIJSON(t, "accept", "setup", "--public-key-file", pubFileA, "--apply"); code != 0 || res["Success"] != true {
+			t.Fatalf("%s add key A failed: code=%d res=%v", platform, code, res)
+		}
+		if err := os.WriteFile(filepath.Join(sandboxDir, "sshd_config"), []byte("Port 22\nPasswordAuthentication no\n"), 0o644); err != nil {
+			t.Fatalf("%s write sshd_config: %v", platform, err)
+		}
+
+		pCode, pRes, _ := runCLIJSON(t, "accept", "revoke", "--fingerprint", parsedA.Fingerprint)
+		pMeta, _ := pRes["Meta"].(map[string]any)
+		if pCode != 1 || pRes["Success"] != false || pMeta["reason"] != "NO_AUTHORIZED_KEYS" {
+			t.Fatalf("%s revoke plan must block last key: code=%d res=%v", platform, pCode, pRes)
+		}
+		aCode, aRes, _ := runCLIJSON(t, "accept", "revoke", "--fingerprint", parsedA.Fingerprint, "--apply")
+		aMeta, _ := aRes["Meta"].(map[string]any)
+		if aCode != 1 || aRes["Success"] != false || aMeta["reason"] != "NO_AUTHORIZED_KEYS" {
+			t.Fatalf("%s revoke apply must block last key: code=%d res=%v", platform, aCode, aRes)
+		}
+
+		items := listBackups(CurrentPaths())
+		if len(items) == 0 {
+			t.Fatalf("%s expected pre-key backup", platform)
+		}
+		rCode, rRes, _ := runCLIJSON(t, "accept", "restore", "--manifest", items[0].Manifest, "--apply")
+		rMeta, _ := rRes["Meta"].(map[string]any)
+		if rCode != 1 || rRes["Success"] != false || rMeta["reason"] != "NO_AUTHORIZED_KEYS" {
+			t.Fatalf("%s restore apply must block absent-keys restore when pw=no: code=%d res=%v", platform, rCode, rRes)
+		}
+
+		if code, res, _ := runCLIJSON(t, "accept", "setup", "--public-key-file", pubFileB, "--apply"); code != 0 || res["Success"] != true {
+			t.Fatalf("%s add key B failed: code=%d res=%v", platform, code, res)
+		}
+		if code, res, _ := runCLIJSON(t, "accept", "revoke", "--fingerprint", parsedA.Fingerprint, "--apply"); code != 0 || res["Success"] != true {
+			t.Fatalf("%s revoke key A with key B remaining failed: code=%d res=%v", platform, code, res)
+		}
+		var st LocalStatusPayload
+		_, _, rawSt := runCLIJSON(t, "accept", "status")
+		_ = json.Unmarshal(rawSt, &st)
+		if len(st.Keys) != 1 || st.Keys[0].Fingerprint != parsedB.Fingerprint {
+			t.Fatalf("%s expected key B remaining, got %+v", platform, st.Keys)
+		}
+	}
+}

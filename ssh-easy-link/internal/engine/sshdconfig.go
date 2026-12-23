@@ -140,6 +140,32 @@ func supportsPassword(methods string) bool {
 	return false
 }
 
+// sshdAuthMethodsAllowPasswordAlone follows sshd_config(5) AuthenticationMethods:
+// whitespace separates alternatives (OR), and commas within an alternative require every listed method (AND).
+func sshdAuthMethodsAllowPasswordAlone(methods string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(methods))
+	if trimmed == "" || trimmed == "any" {
+		return true
+	}
+	for _, alt := range strings.Fields(trimmed) {
+		if alt == "any" {
+			return true
+		}
+		allPassword := true
+		for _, m := range strings.Split(alt, ",") {
+			m = strings.TrimSpace(m)
+			if m != "password" && !strings.HasPrefix(m, "keyboard-interactive") {
+				allPassword = false
+				break
+			}
+		}
+		if allPassword {
+			return true
+		}
+	}
+	return false
+}
+
 func effectiveAllowsPassword(m map[string]string) bool {
 	password, methods := "yes", "any"
 	if v, ok := m["passwordauthentication"]; ok {
@@ -212,10 +238,7 @@ func parseSshdPasswordLogin(text string) bool {
 	if password == "" {
 		password = "yes"
 	}
-	if methods == "" {
-		methods = "any"
-	}
-	return password == "yes" && (methods == "any" || supportsPassword(methods))
+	return password == "yes" && sshdAuthMethodsAllowPasswordAlone(methods)
 }
 
 func setSshdPasswordLogin(existing string, enabled bool) string {
@@ -249,7 +272,7 @@ func setSshdPasswordLogin(existing string, enabled bool) string {
 			}
 		} else if enabled && len(fields) >= 2 && strings.EqualFold(fields[0], "AuthenticationMethods") {
 			rest := strings.ToLower(strings.Join(fields[1:], " "))
-			if rest != "any" && !supportsPassword(rest) {
+			if !sshdAuthMethodsAllowPasswordAlone(rest) {
 				rawLines[i] = "# ssh-link previous: " + line
 			}
 		}

@@ -19,6 +19,11 @@ import (
 
 const defaultSandboxSshdConfig = "Port 22\r\nPubkeyAuthentication yes\r\nPasswordAuthentication yes\r\nAuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys\r\n"
 
+const (
+	revokeLastKeyLockoutMessage = "当前已关闭密码登录，删除最后一把免密钥匙后任何电脑都无法连入本机。请先开启密码登录或添加新钥匙。"
+	restoreLockoutMessage       = "恢复这份备份后本机将既无免密钥匙、也未开启密码登录，任何电脑都无法连入本机。请先开启密码登录或保留至少一把钥匙。"
+)
+
 const firewallPeersScript = `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 try {
   $p=$env:SSH_LINK_FIREWALL_M4_INPUT|ConvertFrom-Json
@@ -815,6 +820,20 @@ func (e *Engine) planLocal(o *Options) ([]string, error) {
 			}
 			return []string{fmt.Sprintf("从 %s 删除并修权限（先备份）", filepath.Base(targetFile))}, nil
 		}
+		if !st.PasswordLogin {
+			remaining := 0
+			for i := range st.Keys {
+				if st.Keys[i].Fingerprint != fp {
+					remaining++
+				}
+			}
+			if remaining == 0 {
+				e.Report.Add("授权钥匙", "FAIL", revokeLastKeyLockoutMessage, "")
+				e.Report.Meta.Set("needsAdmin", true)
+				e.Report.Meta.Set("reason", "NO_AUTHORIZED_KEYS")
+				return nil, nil
+			}
+		}
 		return []string{fmt.Sprintf("从 %s 删除并修权限（先备份）", found.File)}, nil
 	}
 	return nil, nil
@@ -1225,6 +1244,17 @@ func (e *Engine) applyLocal(o *Options) error {
 		if !found {
 			return usage("找不到这把授权钥匙。").withCode("NOT_FOUND").withField("fingerprint")
 		}
+		if len(parseAuthorizedKeysList(updated, filepath.Base(targetFile), nil, "")) == 0 {
+			st, stErr := e.localStatus()
+			if stErr != nil {
+				return stErr
+			}
+			if !st.PasswordLogin {
+				e.Report.Add("授权钥匙", "FAIL", revokeLastKeyLockoutMessage, "")
+				e.Report.Meta.Set("reason", "NO_AUTHORIZED_KEYS")
+				return nil
+			}
+		}
 		label := cmp.Or(removed.Comment, fp)
 		if err := e.begin("删除授权公钥", "删除授权钥匙 "+label); err != nil {
 			return err
@@ -1552,6 +1582,13 @@ func WebLocalAddKey(ctx context.Context, body map[string]any) WebResponse {
 	return runLocalMutatingCLI(ctx, args, "accept", "setup", apply, needsAdmin)
 }
 
+func webReportSucceeded(raw []byte) bool {
+	var check struct {
+		Success *bool `json:"Success"`
+	}
+	return json.Unmarshal(raw, &check) == nil && check.Success != nil && *check.Success
+}
+
 func WebLocalRemoveKey(ctx context.Context, fingerprint string, body map[string]any) WebResponse {
 	apply, errResp := validateLocalBodyFields(body)
 	if errResp != nil {
@@ -1565,7 +1602,7 @@ func WebLocalRemoveKey(ctx context.Context, fingerprint string, body map[string]
 	needsAdmin := currentPlatformAdapter(CurrentPaths()).NeedsAdminForWeb("revoke")
 	if apply && needsAdmin && !isElevated() {
 		precheck := runCommandJSON(append(slices.Clone(args), "--json"))
-		if precheck.Status != 200 {
+		if precheck.Status != 200 || !webReportSucceeded(precheck.Body) {
 			return precheck
 		}
 	}
@@ -1618,6 +1655,20 @@ func WebRestoreBackup(ctx context.Context, id string, body map[string]any) WebRe
 		r.Add("恢复", "FAIL", inspectErr.Error(), "")
 		r.Meta.Set("needsAdmin", needsAdmin)
 		return WebJSON(200, r)
+	}
+	if inspectErr == nil {
+		e.needsAdmin = needsAdmin
+		blocked, lockErr := e.checkRestoreLockout(m, filepath.Dir(target.Manifest))
+		if lockErr != nil {
+			return WebError(500, "INTERNAL", "本机服务暂时无法处理此请求。", nil)
+		}
+		if blocked {
+			e.Report.Role = "restore"
+			e.Report.Action = "restore"
+			e.Report.Executed = false
+			e.reportRestoreLockout()
+			return WebJSON(200, e.Report)
+		}
 	}
 	if !apply {
 		r := NewReport()

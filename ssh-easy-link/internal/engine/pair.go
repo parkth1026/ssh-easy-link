@@ -187,6 +187,59 @@ func remoteRevokeCommand(targetOS string, pub *PublicKey) string {
 	return encodedCommand(revokeScript(pub))
 }
 
+func remoteSafeRevokeCommand(targetOS string, pub *PublicKey) string {
+	if targetOS == "linux" || targetOS == "macos" {
+		ktype := shSingleQuote(strings.ReplaceAll(pub.Type, `\`, `\\`))
+		kblob := shSingleQuote(strings.ReplaceAll(pub.Blob, `\`, `\\`))
+		countProg := `function is_type(t){return t=="ssh-ed25519"||t=="ssh-rsa"||t=="ssh-dss"||t=="ecdsa-sha2-nistp256"||t=="ecdsa-sha2-nistp384"||t=="ecdsa-sha2-nistp521"||t=="sk-ssh-ed25519@openssh.com"||t=="sk-ecdsa-sha2-nistp256@openssh.com"}` +
+			`function is_blob(b){return b~/^[A-Za-z0-9+\/]+=?=?$/}` +
+			`BEGIN{removed=0;rem=0}` +
+			`{line=$0;sub(/\r$/,"",line);trimmed=line;sub(/^[ \t]+/,"",trimmed);` +
+			`if(trimmed==""||substr(trimmed,1,1)=="#")next;` +
+			`n=split(trimmed,w," ");hit=0;` +
+			`for(i=1;i<n;i++){if(w[i]==ktype&&w[i+1]==kblob){hit=1;break}}` +
+			`if(hit){removed++;next}` +
+			`if(n>=2&&is_type(w[1])&&is_blob(w[2])){rem++;next}` +
+			`q=0;esc=0;s2="";` +
+			`for(i=1;i<=length(trimmed);i++){ch=substr(trimmed,i,1);if(esc){esc=0;continue}if(q&&ch=="\\"){esc=1;continue}if(ch=="\""){q=!q;s2=s2 "Q";continue}if(!q)s2=s2 ch}` +
+			`n2=split(s2,w2," ");if(!q&&n2>=3&&is_type(w2[2])&&is_blob(w2[3]))rem++}` +
+			`END{printf "%d %d\n",removed,rem}`
+		sshdProg := `BEGIN{pa="";has_am=0;am_ok=1;done=0}` +
+			`{if(done)next;line=$0;sub(/\r$/,"",line);sub(/#.*$/,"",line);` +
+			`n=split(line,u," ");if(n==0)next;kw=tolower(u[1]);` +
+			`if(kw=="match"){done=1;next}if(n<2)next;` +
+			`if(pa==""&&kw=="passwordauthentication"){pa=tolower(u[2])}` +
+			`else if(!has_am&&kw=="authenticationmethods"){has_am=1;am_ok=0;` +
+			`for(i=2;i<=n;i++){alt=tolower(u[i]);if(alt=="any"){am_ok=1;break}` +
+			`k=split(alt,m,",");ok=(k>0);` +
+			`for(j=1;j<=k;j++){if(m[j]!="password"&&index(m[j],"keyboard-interactive")!=1){ok=0;break}}` +
+			`if(ok){am_ok=1;break}}}}` +
+			`END{if(pa=="")pa="yes";if(pa=="yes"&&am_ok)print "1";else print "0"}`
+		filterProg := `{raw=$0;line=raw;sub(/\r$/,"",line);trimmed=line;sub(/^[ \t]+/,"",trimmed);` +
+			`if(trimmed!=""&&substr(trimmed,1,1)!="#"){n=split(trimmed,w," ");hit=0;` +
+			`for(i=1;i<n;i++){if(w[i]==ktype&&w[i+1]==kblob){hit=1;break}}` +
+			`if(hit)next}print raw}`
+		script := `set -e; ` +
+			`f="$HOME/.ssh/authorized_keys"; ` +
+			`if [ ! -f "$f" ]; then printf 'SSH-LINK-RESULT:{"Removed":0}\n'; exit 0; fi; ` +
+			`counts=$(awk -v ktype=` + ktype + ` -v kblob=` + kblob + ` ` + shSingleQuote(countProg) + ` "$f"); ` +
+			`removed=${counts%% *}; rem=${counts#* }; ` +
+			`if [ "$removed" = 0 ]; then printf 'SSH-LINK-RESULT:{"Removed":0}\n'; exit 0; fi; ` +
+			`if [ "$rem" = 0 ]; then ` +
+			`c=/etc/ssh/sshd_config; ` +
+			`run_root() { if [ "$(id -u)" = 0 ]; then "$@"; elif sudo -n true >/dev/null 2>&1; then sudo -n "$@"; else return 1; fi; }; ` +
+			`pw_ok=$( (if [ -r "$c" ]; then cat "$c"; else run_root cat "$c" 2>/dev/null || true; fi) | awk ` + shSingleQuote(sshdProg) + ` ); ` +
+			`if [ "$pw_ok" != 1 ]; then printf 'SSH-LINK-RESULT:{"Removed":0,"Blocked":"NO_AUTHORIZED_KEYS"}\n'; exit 0; fi; ` +
+			`fi; ` +
+			`umask 077; tmp="$f.ssh-link.tmp"; ` +
+			`awk -v ktype=` + ktype + ` -v kblob=` + kblob + ` ` + shSingleQuote(filterProg) + ` "$f" > "$tmp"; ` +
+			`chmod 600 "$tmp"; mv "$tmp" "$f"; ` +
+			`printf 'SSH-LINK-RESULT:{"Removed":%s}\n' "$removed"`
+		return "sh -c " + shSingleQuote(script)
+	}
+	return encodedCommand(safeRevokeScript(pub))
+}
+
 func remoteRestorePasswordCommand(targetOS string) string {
 	if targetOS == "linux" || targetOS == "macos" {
 		script := `set -e; ` +

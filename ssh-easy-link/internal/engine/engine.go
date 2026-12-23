@@ -471,9 +471,17 @@ func (e *Engine) plan(o *Options, t *Target) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		m, _, err := e.loadRestore(file)
+		m, dir, err := e.loadRestore(file)
 		if err != nil {
 			return nil, err
+		}
+		blocked, lockErr := e.checkRestoreLockout(m, dir)
+		if lockErr != nil {
+			return nil, lockErr
+		}
+		if blocked {
+			e.reportRestoreLockout()
+			return nil, nil
 		}
 		steps := []string{fmt.Sprintf("恢复备份 %s 里记录的 %d 个文件（原始字节与权限）", o.Get("manifest", ""), len(m.Files))}
 		for _, rule := range m.CreatedRules {
@@ -1781,6 +1789,78 @@ func (e *Engine) loadRestore(file string) (*manifest, string, error) {
 	return m, dir, nil
 }
 
+func (e *Engine) checkRestoreLockout(m *manifest, dir string) (bool, error) {
+	cfgPath, keyPath, err := e.platform.InboundAuthPaths(e)
+	if err != nil {
+		return false, err
+	}
+	findTracked := func(target string) *manifestFile {
+		if target == "" {
+			return nil
+		}
+		for i := range m.Files {
+			if samePath(m.Files[i].Path, target) {
+				return &m.Files[i]
+			}
+		}
+		return nil
+	}
+	cfgEntry := findTracked(cfgPath)
+	keyEntry := findTracked(keyPath)
+	if cfgEntry == nil && keyEntry == nil {
+		return false, nil
+	}
+
+	var postCfgText string
+	switch {
+	case cfgEntry != nil && cfgEntry.Existed:
+		raw, rErr := os.ReadFile(filepath.Join(dir, cfgEntry.Copy))
+		if rErr != nil {
+			return false, rErr
+		}
+		postCfgText = string(raw)
+	case cfgEntry != nil && !cfgEntry.Existed:
+		postCfgText = ""
+	case cfgPath != "":
+		raw, rErr := readTextOr(cfgPath, "")
+		if rErr != nil && !errors.Is(rErr, os.ErrPermission) {
+			return false, rErr
+		}
+		postCfgText = raw
+	}
+	if parseSshdPasswordLogin(postCfgText) {
+		return false, nil
+	}
+
+	postKeys := 0
+	switch {
+	case keyEntry != nil && keyEntry.Existed:
+		raw, rErr := os.ReadFile(filepath.Join(dir, keyEntry.Copy))
+		if rErr != nil {
+			return false, rErr
+		}
+		postKeys = len(parseAuthorizedKeysList(string(raw), filepath.Base(keyPath), nil, ""))
+	case keyEntry != nil && !keyEntry.Existed:
+		postKeys = 0
+	case keyPath != "" && exists(keyPath):
+		raw, rErr := readSandboxProtectedText(keyPath)
+		if rErr == nil {
+			postKeys = len(parseAuthorizedKeysList(raw, filepath.Base(keyPath), nil, ""))
+		} else if errors.Is(rErr, os.ErrPermission) {
+			postKeys = len(loadProdKeyMeta(e.paths))
+		} else {
+			return false, rErr
+		}
+	}
+	return postKeys == 0, nil
+}
+
+func (e *Engine) reportRestoreLockout() {
+	e.Report.Add("恢复", "FAIL", restoreLockoutMessage, "")
+	e.Report.Meta.Set("needsAdmin", e.needsAdmin)
+	e.Report.Meta.Set("reason", "NO_AUTHORIZED_KEYS")
+}
+
 func (e *Engine) restore(o *Options) error {
 	file, err := o.Need("manifest")
 	if err != nil {
@@ -1789,6 +1869,14 @@ func (e *Engine) restore(o *Options) error {
 	m, dir, err := e.loadRestore(file)
 	if err != nil {
 		return err
+	}
+	blocked, lockErr := e.checkRestoreLockout(m, dir)
+	if lockErr != nil {
+		return lockErr
+	}
+	if blocked {
+		e.reportRestoreLockout()
+		return nil
 	}
 	if err := e.begin("恢复之前的现状", "恢复备份 "+filepath.Base(dir)); err != nil {
 		return err

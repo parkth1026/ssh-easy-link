@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -110,6 +111,24 @@ func TestSshdConfigPortAndPasswordLoginRewrites(t *testing.T) {
 	reopened := setSshdPort(setSshdPasswordLogin(commentedAuth, true), 2200)
 	if gotPort := parseSshdPort(reopened, 22); gotPort != 2200 || !parseSshdPasswordLogin(reopened) {
 		t.Fatalf("inline comment rewrite failed: port=%d pw=%v\n%s", gotPort, parseSshdPasswordLogin(reopened), reopened)
+	}
+
+	chainedMethods := "PasswordAuthentication yes\r\nAuthenticationMethods publickey,password\r\n"
+	if parseSshdPasswordLogin(chainedMethods) {
+		t.Fatalf("comma-chained AuthenticationMethods publickey,password requires both methods and must not report password-only login")
+	}
+	reopenedChained := setSshdPasswordLogin(chainedMethods, true)
+	if !parseSshdPasswordLogin(reopenedChained) {
+		t.Fatalf("setSshdPasswordLogin(true) must clear comma-chained AuthenticationMethods:\n%s", reopenedChained)
+	}
+
+	altMethods := "PasswordAuthentication yes\r\nAuthenticationMethods publickey password\r\n"
+	if !parseSshdPasswordLogin(altMethods) {
+		t.Fatal("space-separated AuthenticationMethods publickey password allows password alternative")
+	}
+	kbdPam := "PasswordAuthentication yes\r\nAuthenticationMethods publickey keyboard-interactive:pam\r\n"
+	if !parseSshdPasswordLogin(kbdPam) {
+		t.Fatal("keyboard-interactive:pam alternative allows interactive password login")
 	}
 }
 
@@ -387,4 +406,70 @@ func newTestClientSubdirBackup(t *testing.T) string {
 		t.Fatalf("snap.track: %v", err)
 	}
 	return filepath.Base(snap.directory)
+}
+
+func TestWindowsRevokeAndRestoreLockoutGuards(t *testing.T) {
+	if !supported {
+		t.Skip("Windows-only lockout guard test")
+	}
+	setupM4Sandbox(t)
+	elevateLog := filepath.Join(t.TempDir(), "elevate-lockout.jsonl")
+	t.Setenv("SSH_EASY_LINK_ELEVATE_LOG", elevateLog)
+	t.Setenv("SSH_EASY_LINK_FAKE_ADMIN", "0")
+	t.Setenv("SSH_EASY_LINK_FAKE_ELEVATE", "allow")
+
+	parsedA, err := parsePublicKey(testPubKeyA)
+	if err != nil {
+		t.Fatalf("parsePublicKey A: %v", err)
+	}
+	if res := WebLocalAddKey(context.Background(), map[string]any{"publicKey": testPubKeyA, "apply": true}); res.Status != 200 || decodeWebJSON(t, res)["Success"] != true {
+		t.Fatalf("add key A failed: status=%d body=%s", res.Status, string(res.Body))
+	}
+	if res := WebLocalPasswordLogin(context.Background(), map[string]any{"enabled": false, "apply": true}); res.Status != 200 || decodeWebJSON(t, res)["Success"] != true {
+		t.Fatalf("disable password login failed: status=%d body=%s", res.Status, string(res.Body))
+	}
+
+	beforeLogBytes, _ := os.ReadFile(elevateLog)
+	delWeb := WebLocalRemoveKey(context.Background(), parsedA.Fingerprint, map[string]any{"apply": true})
+	delMap := decodeWebJSON(t, delWeb)
+	delMeta, _ := delMap["Meta"].(map[string]any)
+	if delWeb.Status != 200 || delMap["Success"] != false || delMap["Executed"] != false || delMeta["reason"] != "NO_AUTHORIZED_KEYS" {
+		t.Fatalf("expected WebLocalRemoveKey lockout block, got status=%d body=%s", delWeb.Status, string(delWeb.Body))
+	}
+	afterLogBytes, _ := os.ReadFile(elevateLog)
+	if !bytes.Equal(beforeLogBytes, afterLogBytes) {
+		t.Fatal("WebLocalRemoveKey must block NO_AUTHORIZED_KEYS before spawning UAC elevation")
+	}
+
+	var listed BackupsPayload
+	if err := json.Unmarshal(WebGetBackups().Body, &listed); err != nil || len(listed.Backups) < 2 {
+		t.Fatalf("list backups: err=%v items=%+v", err, listed.Backups)
+	}
+	var preKeyBackup *BackupItem
+	for i := range listed.Backups {
+		if slices.Contains(listed.Backups[i].Files, "administrators_authorized_keys") {
+			preKeyBackup = &listed.Backups[i]
+			break
+		}
+	}
+	if preKeyBackup == nil {
+		t.Fatalf("missing administrators_authorized_keys backup in %+v", listed.Backups)
+	}
+
+	for _, applyFlag := range []bool{false, true} {
+		r := WebRestoreBackup(context.Background(), preKeyBackup.ID, map[string]any{"apply": applyFlag})
+		rm := decodeWebJSON(t, r)
+		rmMeta, _ := rm["Meta"].(map[string]any)
+		if r.Status != 200 || rm["Success"] != false || rm["Executed"] != false || rmMeta["reason"] != "NO_AUTHORIZED_KEYS" {
+			t.Fatalf("WebRestoreBackup(apply=%v) must block lockout: status=%d body=%s", applyFlag, r.Status, string(r.Body))
+		}
+	}
+
+	t.Setenv("SSH_EASY_LINK_FAKE_ADMIN", "1")
+	if code, res, _ := runCLIJSON(t, "accept", "revoke", "--fingerprint", parsedA.Fingerprint, "--apply"); code != 1 || res["Success"] != false {
+		t.Fatalf("CLI accept revoke must block last key when pw=no: code=%d res=%v", code, res)
+	}
+	if code, res, _ := runCLIJSON(t, "accept", "restore", "--manifest", preKeyBackup.Manifest, "--apply"); code != 1 || res["Success"] != false {
+		t.Fatalf("CLI accept restore must block absent-keys restore when pw=no: code=%d res=%v", code, res)
+	}
 }

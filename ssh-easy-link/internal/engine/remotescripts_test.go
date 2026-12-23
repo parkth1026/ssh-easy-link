@@ -31,7 +31,7 @@ func TestRemoteScriptsMatchReference(t *testing.T) {
 		}
 	}
 	// One-line bootstrap limits: cmd.exe 8191 characters.
-	for _, cmd := range []string{golden.Add, golden.Revoke, golden.Restore} {
+	for _, cmd := range []string{golden.Add, golden.Revoke, golden.Restore, encodedCommand(safeRevokeScript(key))} {
 		if len(cmd) > 8191 {
 			t.Errorf("encoded command has %d characters, over the cmd.exe limit", len(cmd))
 		}

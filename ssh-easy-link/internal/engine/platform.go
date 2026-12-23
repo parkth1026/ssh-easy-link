@@ -71,6 +71,7 @@ type PlatformAdapter interface {
 	NeedsAdminForWeb(action string) bool
 	RunElevatedCLI(ctx context.Context, args []string, role, action string) WebResponse
 	ManagedRestorePaths(e *Engine) (adminPaths []string, userPaths []string, err error)
+	InboundAuthPaths(e *Engine) (sshdConfigPath string, authKeysPath string, err error)
 	AfterRestore(e *Engine, m *manifest) (handled bool, err error)
 	PlanAccept(e *Engine, o *Options) (steps []string, handled bool, err error)
 	ApplyAccept(e *Engine, o *Options) (handled bool, err error)
@@ -176,6 +177,26 @@ func (b *unixPlatformBase) authorizedKeysPath() string {
 		return unixSandboxAuthorizedKeysPath(b.sandboxDir, b.paths)
 	}
 	return filepath.Join(b.paths.SSHDir(), "authorized_keys")
+}
+
+func (b *unixPlatformBase) InboundAuthPaths(*Engine) (string, string, error) {
+	cfgPath, err := b.sshdConfigPath()
+	if err != nil {
+		return "", "", err
+	}
+	return cfgPath, b.authorizedKeysPath(), nil
+}
+
+func (b *unixPlatformBase) isPasswordLoginEnabled() (bool, error) {
+	cfgPath, err := b.sshdConfigPath()
+	if err != nil {
+		return false, err
+	}
+	cfgText, cfgErr := readTextOr(cfgPath, "")
+	if cfgErr != nil && !errors.Is(cfgErr, os.ErrPermission) {
+		return false, cfgErr
+	}
+	return parseSshdPasswordLogin(cfgText), nil
 }
 
 func (b *unixPlatformBase) chmodFile(ctx context.Context, mode, target string) error {
@@ -304,7 +325,19 @@ func (b *unixPlatformBase) planUnixKeyRevoke(e *Engine, o *Options) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	if _, _, found := removeKeyByFingerprint(existing, fp); found {
+	if updated, _, found := removeKeyByFingerprint(existing, fp); found {
+		if len(parseAuthorizedKeysList(updated, filepath.Base(targetFile), nil, "")) == 0 {
+			pwLogin, pwErr := b.isPasswordLoginEnabled()
+			if pwErr != nil {
+				return nil, pwErr
+			}
+			if !pwLogin {
+				e.Report.Add("授权钥匙", "FAIL", revokeLastKeyLockoutMessage, "")
+				e.Report.Meta.Set("needsAdmin", false)
+				e.Report.Meta.Set("reason", "NO_AUTHORIZED_KEYS")
+				return nil, nil
+			}
+		}
 		return []string{fmt.Sprintf("从 %s 删除并设为 0600 权限（先备份）", filepath.Base(targetFile))}, nil
 	}
 	return nil, usage("找不到这把授权钥匙。").withCode("NOT_FOUND").withField("fingerprint")
@@ -368,6 +401,17 @@ func (b *unixPlatformBase) applyRevokeKey(ctx context.Context, e *Engine, o *Opt
 	updated, removed, found := removeKeyByFingerprint(existing, fp)
 	if !found {
 		return usage("找不到这把授权钥匙。").withCode("NOT_FOUND").withField("fingerprint")
+	}
+	if len(parseAuthorizedKeysList(updated, filepath.Base(targetFile), nil, "")) == 0 {
+		pwLogin, pwErr := b.isPasswordLoginEnabled()
+		if pwErr != nil {
+			return pwErr
+		}
+		if !pwLogin {
+			e.Report.Add("授权钥匙", "FAIL", revokeLastKeyLockoutMessage, "")
+			e.Report.Meta.Set("reason", "NO_AUTHORIZED_KEYS")
+			return nil
+		}
 	}
 	label := cmp.Or(removed.Comment, fp)
 	if err := e.begin("删除授权公钥", "删除授权钥匙 "+label); err != nil {
