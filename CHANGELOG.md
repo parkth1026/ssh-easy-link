@@ -2,6 +2,22 @@
 
 All notable user-facing changes to `ssh-easy-link` are documented here. Versions follow [Semantic Versioning](https://semver.org/); the CLI JSON report schema is versioned independently via `SchemaVersion`.
 
+## [0.3.1] - 2026-12-24
+
+Security and stability patch release closing the zero-key SSH lockout vulnerability across platforms. / 安全与稳定性修订版本，修复跨平台零钥匙 SSH 锁死缺陷。
+
+### Security
+- **Cross-platform SSH lockout prevention / 跨平台 SSH 防锁死保护**: Reject `accept revoke`, `accept/connect restore`, and `connect remove --revoke-remote` (`NO_AUTHORIZED_KEYS`) when the change would leave zero authorized keys while password login is disabled on Windows, Linux, and macOS; align `sshd_config` `AuthenticationMethods` parsing with `sshd_config(5)`.
+
+### Fixed
+- **POSIX remote key revocation / POSIX 远端密钥撤销**: Dispatch POSIX `sh` and `awk` instead of PowerShell when `connect remove --revoke-remote` targets Linux, macOS, or adopted hosts without `# os:` metadata.
+- **Host trust & reachability checks / 主机信任与连通性检测**: Match `known_hosts` entries across `HostKeyAlias`, `Match` conditions, `Include` order, and hashed hostnames; coalesce duplicate web probes, re-verify on config or trust changes, and skip queued quick probes after cancellation (#38, #39).
+- **Clipboard feedback / 剪贴板复制反馈**: Distinguish lock, timeout, and write failures, and surface fingerprint copy results inside the host identity dialog (#40).
+
+### Changed
+- **Tag-verified release pipeline / 标签校验发布流水线**: Require `vMAJOR.MINOR.PATCH` tag commits in `release.yml`, verify package and binary versions plus remote tag digest before publishing, and document checksum and build provenance verification (`docs/releases.md`) (#7).
+- **Bilingual web UI / 中英双语网页界面**: Complete zero-dependency English and Simplified Chinese UI switching across all views and dialogs.
+
 ## [0.3.0] - 2026-12-15
 
 First public cross-platform Go single-binary release. / 首个跨平台 Go 单文件公开版本。
